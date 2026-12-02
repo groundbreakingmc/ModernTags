@@ -11,6 +11,7 @@ import com.github.groundbreakingmc.moderntags.util.PaperApi;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import com.github.groundbreakingmc.moderntags.render.ModernRenderer.CompiledFrame;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.CollisionRule;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.TeamMode;
@@ -94,7 +95,8 @@ public final class TagManager {
      * Records a player spawn that another listener cancelled, in the recipient's EventLoop.
      * LibsDisguises cancels the spawn of a disguised player and sends the disguise past the
      * listeners under the player's entity ID; the disguise is tracked like the player when
-     * LibsDisguises confirms that this viewer sees it. Other cancelled spawns are ignored.
+     * LibsDisguises confirms that this viewer sees it. A player's own disguise is handled by
+     * {@link #trackSelfDisguise}. Other cancelled spawns are ignored.
      *
      * @param viewer   the recipient's connection
      * @param entityId the entity ID of the cancelled spawn
@@ -110,11 +112,31 @@ public final class TagManager {
         final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
         final var viewerId = user == null ? null : user.getUUID();
         final var player = viewerId == null ? null : Bukkit.getPlayer(viewerId);
-        if (player == null || player == owner || !this.disguises.seesDisguise(player, owner)) return;
-        this.spawn(viewer, entityId, ownerId, true, config);
+        if (player == null) return;
+        if (player == owner) {
+            this.trackSelfDisguise(viewer, entityId, ownerId, owner, config);
+        } else if (this.disguises.seesDisguise(player, owner)) {
+            this.spawn(viewer, entityId, ownerId, true, config);
+        }
     }
 
-    private void spawn(Channel viewer, int entityId, UUID ownerId, boolean disguised, ConfigValues config) {
+    /**
+     * LibsDisguises shows a player their own disguise by spawning their own entity for them, which
+     * it cancels and replaces with an entity of its own ID. The own tag moves onto that entity;
+     * the one above the player's real entity, which LibsDisguises makes invisible, stays hidden.
+     */
+    private void trackSelfDisguise(Channel viewer, int entityId, UUID ownerId, Player owner, ConfigValues config) {
+        if (!this.disguises.seesSelfDisguise(owner)) return;
+        final var self = this.tracked(viewer, entityId);
+        if (self != null) {
+            this.stopSubscription(self);
+            self.hideTag(viewer);
+        }
+        final var disguise = this.spawn(viewer, this.disguises.selfDisguiseId(), ownerId, true, config);
+        ChannelState.of(viewer, this).selfDisguise = disguise;
+    }
+
+    private TrackedPlayer spawn(Channel viewer, int entityId, UUID ownerId, boolean disguised, ConfigValues config) {
         final var target = this.getOrCreate(viewer, entityId, ownerId, disguised);
         target.dead = false;
         target.invisible = false;
@@ -125,6 +147,7 @@ public final class TagManager {
             this.attachAfterSpawn(viewer, entityId, target, config);
         }
         this.refreshTarget(viewer, entityId, target, config);
+        return target;
     }
 
     /**
@@ -148,7 +171,28 @@ public final class TagManager {
         state.targets.remove(entityId);
         final var display = target.display;
         target.display = null;
+        if (state.selfDisguise == target) {
+            state.selfDisguise = null;
+            this.restoreOwnTag(viewer);
+        }
         return display;
+    }
+
+    /**
+     * Shows the own tag above the player's real entity again once their own disguise is gone.
+     * Runs after the removal being handled is written: the removal also carries the ID of the
+     * display the disguise wore, which the own tag shares, and would remove a display spawned now.
+     */
+    private void restoreOwnTag(Channel viewer) {
+        final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
+        if (user == null) return;
+        final int entityId = user.getEntityId();
+        viewer.eventLoop().execute(() -> {
+            final var self = this.tracked(viewer, entityId);
+            if (!viewer.isActive() || self == null) return;
+            this.refreshTarget(viewer, entityId, self, this.plugin.configValues());
+            viewer.flush();
+        });
     }
 
     /**
@@ -227,6 +271,8 @@ public final class TagManager {
      * Restores the recipient's own tracking entry after a position packet.
      * Recreates its permitted tag after a possible world change, once its Bukkit player
      * is available. Runs in its EventLoop and preserves flags across ordinary teleports.
+     * The tag above the player's own disguise is recreated the same way; it reattaches when
+     * LibsDisguises sends the disguise again.
      */
     public void positionSelf(@NotNull Channel viewer, int entityId, @NotNull UUID ownerId, @NotNull ConfigValues config) {
         final var self = this.getOrCreate(viewer, entityId, ownerId, false);
@@ -234,6 +280,12 @@ public final class TagManager {
         this.stopSubscription(self);
         self.destroyDisplay(viewer);
         this.refreshTarget(viewer, entityId, self, config);
+        final var disguise = ChannelState.of(viewer, this).selfDisguise;
+        if (disguise != null) {
+            this.stopSubscription(disguise);
+            disguise.destroyDisplay(viewer);
+            this.refreshTarget(viewer, this.disguises.selfDisguiseId(), disguise, config);
+        }
     }
 
     /**
@@ -426,7 +478,8 @@ public final class TagManager {
     private void refreshTarget(Channel channel, int entityId, TrackedPlayer target, ConfigValues config) {
         final var user = PacketEvents.getAPI().getProtocolManager().getUser(channel);
         final var owner = Bukkit.getPlayer(target.ownerId);
-        if (owner != null && owner.getEntityId() != entityId) {
+        // LibsDisguises confirmed a disguise when it was tracked; the own one has an ID of its own.
+        if (owner != null && owner.getEntityId() != entityId && !target.disguised) {
             // Packet-only copies may reuse a real player's UUID, but not their entity ID.
             target.pendingSelection = false;
             target.ownerState = null;
@@ -615,6 +668,8 @@ public final class TagManager {
         if (target.disguised && !config.showTagsAboveDisguises()) return false;
         final var state = ChannelState.get(viewer);
         if (state == null) return !target.invisible;
+        // While the player sees their own disguise, their own tag is above it instead.
+        if (state.selfDisguise != null && !target.disguised && target.ownerState == state) return false;
         if (state.spectatorSelf != null) return !target.ownerId.equals(state.spectatorSelf);
         return !target.invisible && (state.spectators == null || !state.spectators.contains(target.ownerId));
     }

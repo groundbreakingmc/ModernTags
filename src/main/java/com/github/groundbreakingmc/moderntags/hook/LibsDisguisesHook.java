@@ -24,4 +24,25 @@ public final class LibsDisguisesHook {
     public boolean seesDisguise(@NotNull Player viewer, @NotNull Player owner) {
         return DisguiseAPI.isDisguised(viewer, owner);
     }
+
+    /**
+     * Returns whether the player sees their own disguise.
+     *
+     * @param player the disguised player
+     * @return true when LibsDisguises shows the player their disguise under {@link #selfDisguiseId}
+     */
+    public boolean seesSelfDisguise(@NotNull Player player) {
+        return DisguiseAPI.isSelfDisguised(player);
+    }
+
+    /**
+     * Returns the entity ID under which every player sees their own disguise. Call it only
+     * after {@link #seesSelfDisguise} confirmed one: LibsDisguises assigns the ID lazily and
+     * without synchronization, so the first call must come from LibsDisguises itself.
+     *
+     * @return the entity ID of the own disguise
+     */
+    public int selfDisguiseId() {
+        return DisguiseAPI.getSelfDisguiseId();
+    }
 }

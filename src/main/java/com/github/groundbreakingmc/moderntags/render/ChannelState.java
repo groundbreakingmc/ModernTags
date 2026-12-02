@@ -74,6 +74,11 @@ final class ChannelState {
     TagManager.@Nullable SourceTeams teams;
     /** Current below-name label of our objective, or null when it does not exist. Viewer EventLoop only. */
     @Nullable Component belowName;
+    /**
+     * Tracking entry of this player's own LibsDisguises disguise while they see it, otherwise null.
+     * Their own tag is above the disguise then, not above their real entity. Viewer EventLoop only.
+     */
+    TagManager.@Nullable TrackedPlayer selfDisguise;
     /** True while a retry of pending selections is scheduled on this connection. Viewer EventLoop only. */
     boolean retrying;
 

@@ -54,7 +54,7 @@ More on colors, several lines and brackets: [Text and placeholders](wiki/text-an
 - **One jar for every platform.** Works on Spigot, Paper and its forks. No separate builds needed.
 - **Updates itself.** The plugin checks for new versions on startup and can download an update on its own. It's installed the next time the server restarts.
 - **Your own tag.** With `moderntags.see.own`, a player can see their own tag, for example in third-person view.
-- **LibsDisguises.** With `show-tags-above-disguises`, the tag stays above a disguised player, whatever the disguise.
+- **LibsDisguises.** With `show-tags-above-disguises`, the tag stays above a disguised player, whatever the disguise. A player who sees their own tag sees it above their own disguise too.
 
 ## Simple configuration
 
