@@ -76,10 +76,10 @@ Each frame shifts the gradient by a quarter, so the colors run along the name.
 frame-update-rate: 5
 placeholders-update-rate: 20
 frames:
-  - text: '[{owner:name}](gradient:#ff5555-#5555ff, phase:0)'
-  - text: '[{owner:name}](gradient:#ff5555-#5555ff, phase:0.25)'
-  - text: '[{owner:name}](gradient:#ff5555-#5555ff, phase:0.5)'
-  - text: '[{owner:name}](gradient:#ff5555-#5555ff, phase:0.75)'
+  - text: '[{owner:name}](style:#ff5555-#5555ff, phase:0)'
+  - text: '[{owner:name}](style:#ff5555-#5555ff, phase:0.25)'
+  - text: '[{owner:name}](style:#ff5555-#5555ff, phase:0.5)'
+  - text: '[{owner:name}](style:#ff5555-#5555ff, phase:0.75)'
 ```
 
 ## A badge from level 30

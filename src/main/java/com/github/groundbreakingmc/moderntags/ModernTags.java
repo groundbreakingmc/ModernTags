@@ -70,7 +70,7 @@ public final class ModernTags extends JavaPlugin {
 
     /** Reloads synchronously on the server thread; a load error preserves the previous configuration. */
     public void reload() {
-        this.configValues = ConfigValues.of(this.getDataFolder(), this.tagTextResolver);
+        this.configValues = ConfigValues.of(this.getDataFolder(), this.tagTextResolver, this.getLogger());
     }
 
     public TagTextResolver tagTextResolver() {

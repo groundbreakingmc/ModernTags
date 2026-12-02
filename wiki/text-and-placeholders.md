@@ -81,8 +81,8 @@ text: |-
 
 ## Brackets
 
-In GikyMessage, square brackets start a segment, so `[VIP]` loses its brackets. To display them literally, [escape them with a backslash](https://github.com/groundbreakingmc/GikyMessage/blob/main/wiki/escapes.md). Use single quotes, since [YAML does not recognize `\[` as a valid escape sequence](https://yaml.org/spec/1.2.2/#57-escaped-characters) inside double quotes.
+Square brackets are plain text unless `(` follows the `]`, so `[VIP]` shows as written. Only where brackets would start a segment, as in `[1](…)`, [escape them with a backslash](https://github.com/groundbreakingmc/GikyMessage/blob/main/wiki/escapes.md). Use single quotes then, since [YAML does not recognize `\[` as a valid escape sequence](https://yaml.org/spec/1.2.2/#57-escaped-characters) inside double quotes.
 
 ```yaml
-text: '&6\[VIP\] &f{owner:name}'
+text: '&8[&6VIP&8] &f{owner:name}'
 ```

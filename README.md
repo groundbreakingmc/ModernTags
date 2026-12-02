@@ -40,7 +40,7 @@ Tags use the same & codes as most other plugins. Add a few frames and you get an
 |---|---|
 | `&6Gold &eyellow &cred` | Standard Minecraft colors |
 | `&#55ffffAny hex color` | Any of 16 million colors |
-| `[Gradient](gradient:#ff5555-#ffff55)` | A gradient between any colors |
+| `[Gradient](style:#ff5555-#ffff55)` | A gradient between any colors |
 | `$#7a2fd1Colored shadow` | Any shadow color |
 | `&c❤ &f{owner:health}` | Player data, like health |
 
