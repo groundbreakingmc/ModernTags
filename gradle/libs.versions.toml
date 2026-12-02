@@ -4,7 +4,7 @@ jmh = "0.7.3"
 paper = "1.21.8-R0.1-SNAPSHOT"
 packetevents = "2.11.2"
 netty = "4.1.118.Final"
-mylib = "efa49b0476"
+mylib = "3bb352e011"
 adventure = "4.25.0"
 gikymessage = "1.0.0-rc.2"
 placeholderapi = "2.11.7"
@@ -18,7 +18,7 @@ bstats = "3.2.1"
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 packetevents-spigot = { module = "com.github.retrooper:packetevents-spigot", version.ref = "packetevents" }
 netty-transport = { module = "io.netty:netty-transport", version.ref = "netty" }
-mylib = { module = "com.github.groundbreakingmc:MyLib", version.ref = "mylib" }
+mylib-bukkit = { module = "com.github.groundbreakingmc.MyLib:mylib-bukkit", version.ref = "mylib" }
 adventure-api = { module = "net.kyori:adventure-api", version.ref = "adventure" }
 adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure" }
 adventure-serializer-legacy = { module = "net.kyori:adventure-text-serializer-legacy", version.ref = "adventure" }

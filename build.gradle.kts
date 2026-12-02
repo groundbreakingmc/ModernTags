@@ -25,7 +25,7 @@ dependencies {
     compileOnly(libs.netty.transport)
 
     // Source: https://github.com/groundbreakingmc/MyLib
-    implementation(libs.mylib)
+    implementation(libs.mylib.bukkit)
 
     // Source: https://github.com/groundbreakingmc/GikyMessage
     implementation(libs.gikymessage)
