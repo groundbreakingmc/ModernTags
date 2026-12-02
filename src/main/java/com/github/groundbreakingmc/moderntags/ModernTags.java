@@ -2,6 +2,7 @@ package com.github.groundbreakingmc.moderntags;
 
 import com.github.groundbreakingmc.moderntags.command.ModernTagsCommand;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
+import com.github.groundbreakingmc.moderntags.hook.LibsDisguisesHook;
 import com.github.groundbreakingmc.moderntags.listener.PacketListener;
 import com.github.groundbreakingmc.moderntags.render.TagManager;
 import com.github.groundbreakingmc.moderntags.text.TagTextResolver;
@@ -29,8 +30,11 @@ public final class ModernTags extends JavaPlugin {
         this.tagTextResolver = this.createTagTextResolver();
         this.reload();
 
-        this.tags = new TagManager(this);
-        this.packetListener = PacketEvents.getAPI().getEventManager().registerListener(new PacketListener(this, this.tags));
+        final var disguises = this.getServer().getPluginManager().isPluginEnabled("LibsDisguises")
+                ? new LibsDisguisesHook() : null;
+        this.tags = new TagManager(this, disguises);
+        this.packetListener = PacketEvents.getAPI().getEventManager().registerListener(
+                new PacketListener(this, this.tags, disguises != null));
         this.tags.start();
 
         final var updatesChecker = new UpdatesChecker(this,

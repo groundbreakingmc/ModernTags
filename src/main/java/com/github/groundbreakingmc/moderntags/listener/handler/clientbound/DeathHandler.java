@@ -22,17 +22,26 @@ public final class DeathHandler {
 
     /**
      * Reads the dying entity's ID without changing the outgoing packet.
+     *
+     * @param cancelled whether another listener cancelled the packet; such a death is applied
+     *                  only to disguises, whose native packets LibsDisguises replaces with its own
      */
-    public void handle(@NotNull PacketSendEvent event) {
+    public void handle(@NotNull PacketSendEvent event, boolean cancelled) {
         if (event.getLastUsedWrapper() instanceof WrapperPlayServerEntityStatus packet) {
             if (packet.getStatus() != DEATH_STATUS) return;
-            this.tags.markDead((Channel) event.getChannel(), packet.getEntityId());
+            this.died(event, packet.getEntityId(), cancelled);
             return;
         }
-        this.handleNative(event);
+        this.handleNative(event, cancelled);
     }
 
-    private void handleNative(PacketSendEvent event) {
+    private void died(PacketSendEvent event, int entityId, boolean cancelled) {
+        final var viewer = (Channel) event.getChannel();
+        if (cancelled && !this.tags.isDisguised(viewer, entityId)) return;
+        this.tags.markDead(viewer, entityId);
+    }
+
+    private void handleNative(PacketSendEvent event, boolean cancelled) {
         final var buffer = event.getByteBuf();
         final int readerIndex = ByteBufHelper.readerIndex(buffer);
         final int entityId;
@@ -43,6 +52,6 @@ public final class DeathHandler {
         } finally {
             ByteBufHelper.readerIndex(buffer, readerIndex);
         }
-        this.tags.markDead((Channel) event.getChannel(), entityId);
+        this.died(event, entityId, cancelled);
     }
 }

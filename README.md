@@ -54,6 +54,7 @@ More on colors, several lines and brackets: [Text and placeholders](wiki/text-an
 - **One jar for every platform.** Works on Spigot, Paper and its forks. No separate builds needed.
 - **Updates itself.** The plugin checks for new versions on startup and can download an update on its own. It's installed the next time the server restarts.
 - **Your own tag.** With `moderntags.see.own`, a player can see their own tag, for example in third-person view.
+- **LibsDisguises.** With `show-tags-above-disguises`, the tag stays above a disguised player, whatever the disguise.
 
 ## Simple configuration
 
@@ -66,6 +67,7 @@ updates:
 
 vault-mm-formatting: false
 hide-tag-when-has-passenger: true
+show-tags-above-disguises: false
 tick-rate: 50
 conditions-recheck-rate: 20
 sync-animation-on-each-target: true
@@ -186,6 +188,7 @@ The modern tag has 18 settings, including size, position, background and opacity
 - `updates.auto-download` — download updates automatically
 - `vault-mm-formatting` — read Vault prefixes as MiniMessage
 - `hide-tag-when-has-passenger` — hide the tag while someone rides the player
+- `show-tags-above-disguises` — show tags above players disguised with LibsDisguises (clients 1.19.4+)
 - `tick-rate` — tag update interval in milliseconds
 - `conditions-recheck-rate` — how often to recheck conditions
 - `sync-animation-on-each-target` — a separate animation clock for each player
@@ -240,7 +243,7 @@ How to keep your own tags just as light: [Performance](wiki/performance.md).
 
 - **PacketEvents 2.11+** (required)
 - **Java 21, server 1.20+** (required)
-- **PlaceholderAPI, Vault, LuckPerms** (optional)
+- **PlaceholderAPI, Vault, LuckPerms, LibsDisguises** (optional)
 
 ### Updates
 

@@ -10,6 +10,7 @@ gikymessage = "1.0.0-rc.2"
 placeholderapi = "2.11.7"
 vaultapi = "1.7"
 luckperms-api = "5.4"
+libsdisguises = "26.11.10"
 jstools = "4.0.3"
 bstats = "3.2.1"
 
@@ -26,6 +27,7 @@ gikymessage ={ module = "com.github.groundbreakingmc:GikyMessage", version.ref =
 placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }
 vaultapi = { module = "com.github.MilkBowl:VaultAPI", version.ref = "vaultapi" }
 luckperms-api = { module = "net.luckperms:api", version.ref = "luckperms-api" }
+libsdisguises = { module = "me.libraryaddict.disguises:libsdisguises", version.ref = "libsdisguises" }
 jstools = { module = "org.jctools:jctools-core", version.ref = "jstools" }
 bstats-bukkit = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
 

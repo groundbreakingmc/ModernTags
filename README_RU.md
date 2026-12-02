@@ -54,6 +54,7 @@
 - **Один файл для всех ядер.** Подходит для Spigot, Paper и его форков. Отдельные сборки не нужны.
 - **Обновляется сам.** Плагин проверяет новые версии при запуске и может сам скачать обновление. Оно установится при следующем перезапуске сервера.
 - **Свой тег над головой.** С правом `moderntags.see.own` игрок видит собственный тег, например при виде от третьего лица.
+- **LibsDisguises.** С `show-tags-above-disguises` тег остаётся над замаскированным игроком, какой бы ни была маскировка.
 
 ## Простая настройка
 
@@ -66,6 +67,7 @@ updates:
 
 vault-mm-formatting: false
 hide-tag-when-has-passenger: true
+show-tags-above-disguises: false
 tick-rate: 50
 conditions-recheck-rate: 20
 sync-animation-on-each-target: true
@@ -186,6 +188,7 @@ VIP-тег для игроков с 10 уровня и выше.
 - `updates.auto-download` — скачивать обновления автоматически
 - `vault-mm-formatting` — читать префиксы из Vault в формате MiniMessage
 - `hide-tag-when-has-passenger` — скрывать тег, когда на игроке кто-то сидит
+- `show-tags-above-disguises` — показывать теги над игроками в маскировке LibsDisguises (клиенты 1.19.4+)
 - `tick-rate` — интервал обновления тегов в миллисекундах
 - `conditions-recheck-rate` — как часто перепроверять условия
 - `sync-animation-on-each-target` — отдельный отсчёт анимации для каждого игрока
@@ -240,7 +243,7 @@ VIP-тег для игроков с 10 уровня и выше.
 
 - **PacketEvents 2.11+** — обязательно
 - **Java 21, сервер 1.20+** — обязательно
-- **PlaceholderAPI, Vault, LuckPerms** — по желанию
+- **PlaceholderAPI, Vault, LuckPerms, LibsDisguises** — по желанию
 
 ### Обновления
 

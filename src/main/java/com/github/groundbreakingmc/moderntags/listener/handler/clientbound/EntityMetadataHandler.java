@@ -30,16 +30,23 @@ public final class EntityMetadataHandler {
 
     /**
      * Reads partial metadata for tracked players. Legacy nametags handle these flags themselves.
+     *
+     * @param cancelled whether another listener cancelled the packet; such metadata is read only
+     *                  for disguises, whose native packets LibsDisguises replaces with its own
      */
-    public void handle(@NotNull PacketSendEvent event, @NotNull ConfigValues config) {
+    public void handle(@NotNull PacketSendEvent event, @NotNull ConfigValues config, boolean cancelled) {
         if (event.getUser().getClientVersion().isOlderThan(ClientVersion.V_1_19_4)) return;
         final var viewer = (Channel) event.getChannel();
         if (event.getLastUsedWrapper() instanceof WrapperPlayServerEntityMetadata packet) {
             final int entityId = packet.getEntityId();
-            if (this.tags.isTracked(viewer, entityId)) this.handleDecoded(viewer, entityId, packet, config);
+            if (this.isWatched(viewer, entityId, cancelled)) this.handleDecoded(viewer, entityId, packet, config);
             return;
         }
-        this.handleNative(event, viewer, config);
+        this.handleNative(event, viewer, config, cancelled);
+    }
+
+    private boolean isWatched(Channel viewer, int entityId, boolean cancelled) {
+        return cancelled ? this.tags.isDisguised(viewer, entityId) : this.tags.isTracked(viewer, entityId);
     }
 
     private void handleDecoded(Channel viewer, int entityId, WrapperPlayServerEntityMetadata packet, ConfigValues config) {
@@ -56,7 +63,7 @@ public final class EntityMetadataHandler {
         if (invisible != null || sneaking != null) this.tags.updateMetadata(viewer, entityId, invisible, sneaking, config);
     }
 
-    private void handleNative(PacketSendEvent event, Channel viewer, ConfigValues config) {
+    private void handleNative(PacketSendEvent event, Channel viewer, ConfigValues config, boolean cancelled) {
         final var buffer = event.getByteBuf();
         final int readerIndex = ByteBufHelper.readerIndex(buffer);
         final int entityId;
@@ -64,7 +71,7 @@ public final class EntityMetadataHandler {
         Boolean sneaking = null;
         try {
             entityId = ByteBufHelper.readVarInt(buffer);
-            if (!this.tags.isTracked(viewer, entityId)) return;
+            if (!this.isWatched(viewer, entityId, cancelled)) return;
             // Paper exposes the server wire format here, including for translated clients.
             final var version = event.getServerVersion().toClientVersion();
             PacketWrapper<?> reader = null;

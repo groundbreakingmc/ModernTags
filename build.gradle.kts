@@ -12,6 +12,7 @@ repositories {
     maven("https://repo.codemc.io/repository/maven-releases/") // PacketEvents
     maven("https://repo.helpch.at/releases") // PlaceholderAPI
     maven("https://jitpack.io") // MyLib, GikyMessage, VaultAPI
+    maven("https://mvn.lib.co.nz/public") // LibsDisguises
 }
 
 dependencies {
@@ -47,6 +48,11 @@ dependencies {
 
     // Source: https://luckperms.net/wiki/Developer-API
     compileOnly(libs.luckperms.api)
+
+    // Source: https://github.com/libraryaddict/LibsDisguises
+    compileOnly(libs.libsdisguises) {
+        isTransitive = false
+    }
 
     // Source: https://github.com/JCTools/JCTools
     implementation(libs.jstools)

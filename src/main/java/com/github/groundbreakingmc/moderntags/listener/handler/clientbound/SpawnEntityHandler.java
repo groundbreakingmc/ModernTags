@@ -29,26 +29,39 @@ public final class SpawnEntityHandler {
 
     /**
      * Reads player spawns without decoding the remaining entity data or changing the packet.
+     *
+     * @param cancelled whether another listener cancelled the spawn; such a spawn is tracked
+     *                  only as a disguise, see {@link TagManager#trackDisguise}
      */
-    public void handle(@NotNull PacketSendEvent event, @NotNull ConfigValues config) {
+    public void handle(@NotNull PacketSendEvent event, @NotNull ConfigValues config, boolean cancelled) {
         final var wrapper = event.getLastUsedWrapper();
         if (wrapper instanceof WrapperPlayServerSpawnEntity packet) {
-            this.handleDecoded(event, packet, config);
+            this.handleDecoded(event, packet, config, cancelled);
         } else if (wrapper instanceof WrapperPlayServerSpawnPlayer packet) {
-            this.tags.track((Channel) event.getChannel(), packet.getEntityId(), packet.getUUID(), config);
+            this.spawned(event, packet.getEntityId(), packet.getUUID(), config, cancelled);
         } else {
-            this.handleNative(event, config);
+            this.handleNative(event, config, cancelled);
         }
     }
 
-    private void handleDecoded(PacketSendEvent event, WrapperPlayServerSpawnEntity packet, ConfigValues config) {
+    private void spawned(PacketSendEvent event, int entityId, UUID uniqueId, ConfigValues config, boolean cancelled) {
+        final var viewer = (Channel) event.getChannel();
+        if (cancelled) {
+            this.tags.trackDisguise(viewer, entityId, uniqueId, config);
+        } else {
+            this.tags.track(viewer, entityId, uniqueId, config);
+        }
+    }
+
+    private void handleDecoded(PacketSendEvent event, WrapperPlayServerSpawnEntity packet,
+                               ConfigValues config, boolean cancelled) {
         if (packet.getEntityType() != EntityTypes.PLAYER) return;
         final var uniqueId = packet.getUUID().orElse(null);
         if (uniqueId == null) return;
-        this.tags.track((Channel) event.getChannel(), packet.getEntityId(), uniqueId, config);
+        this.spawned(event, packet.getEntityId(), uniqueId, config, cancelled);
     }
 
-    private void handleNative(PacketSendEvent event, ConfigValues config) {
+    private void handleNative(PacketSendEvent event, ConfigValues config, boolean cancelled) {
         final var buffer = event.getByteBuf();
         final int readerIndex = ByteBufHelper.readerIndex(buffer);
         final int entityId;
@@ -63,6 +76,6 @@ public final class SpawnEntityHandler {
         } finally {
             ByteBufHelper.readerIndex(buffer, readerIndex);
         }
-        this.tags.track((Channel) event.getChannel(), entityId, uniqueId, config);
+        this.spawned(event, entityId, uniqueId, config, cancelled);
     }
 }

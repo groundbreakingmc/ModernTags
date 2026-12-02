@@ -27,6 +27,15 @@ vault-mm-formatting: false
 # Скрыть тег, когда на игрока садится другая сущность.
 hide-tag-when-has-passenger: true
 
+# Show tags above players disguised with LibsDisguises.
+# Only clients 1.19.4+ see them: an older client shows the tag in the player's name,
+# which the disguise replaces.
+# ──
+# Показывать теги над игроками, замаскированными через LibsDisguises.
+# Видят их только клиенты 1.19.4+: старый клиент показывает тег в нике игрока,
+# а маскировка его заменяет.
+show-tags-above-disguises: false
+
 # Plugin tick rate in milliseconds.
 # ──
 # Интервал тика плагина в миллисекундах.

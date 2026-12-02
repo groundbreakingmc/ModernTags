@@ -24,6 +24,8 @@ import org.jetbrains.annotations.NotNull;
 public final class PacketListener extends PacketListenerAbstract {
 
     private final ModernTags plugin;
+    /** Whether LibsDisguises is enabled; only then do cancelled packets matter. */
+    private final boolean disguises;
     private final InputHandler input;
     private final ActionHandler action;
 
@@ -39,10 +41,15 @@ public final class PacketListener extends PacketListenerAbstract {
 
     /**
      * Creates the packet router after other listeners have processed the packets.
+     *
+     * @param plugin    the plugin that publishes the configuration
+     * @param tags      the tag manager the handlers report to
+     * @param disguises whether LibsDisguises is enabled, so its cancelled packets are read too
      */
-    public PacketListener(@NotNull ModernTags plugin, @NotNull TagManager tags) {
+    public PacketListener(@NotNull ModernTags plugin, @NotNull TagManager tags, boolean disguises) {
         super(PacketListenerPriority.MONITOR);
         this.plugin = plugin;
+        this.disguises = disguises;
         this.input = new InputHandler(tags);
         this.action = new ActionHandler(tags);
         this.spawn = new SpawnEntityHandler(tags);
@@ -79,17 +86,34 @@ public final class PacketListener extends PacketListenerAbstract {
      */
     @Override
     public void onPacketSend(@NotNull PacketSendEvent event) {
-        if (event.isCancelled() || !(event.getPacketType() instanceof PacketType.Play.Server type)) return;
+        if (!(event.getPacketType() instanceof PacketType.Play.Server type)) return;
+        if (event.isCancelled()) {
+            if (this.disguises) this.handleCancelled(event, type);
+            return;
+        }
         switch (type) {
-            case SPAWN_ENTITY, SPAWN_PLAYER -> this.spawn.handle(event, this.plugin.configValues());
+            case SPAWN_ENTITY, SPAWN_PLAYER -> this.spawn.handle(event, this.plugin.configValues(), false);
             case DESTROY_ENTITIES -> this.destroy.handle(event);
             case PLAYER_POSITION_AND_LOOK -> this.position.handle(event, this.plugin.configValues());
-            case ENTITY_STATUS -> this.death.handle(event);
-            case ENTITY_METADATA -> this.metadata.handle(event, this.plugin.configValues());
+            case ENTITY_STATUS -> this.death.handle(event, false);
+            case ENTITY_METADATA -> this.metadata.handle(event, this.plugin.configValues(), false);
             case ENTITY_EFFECT, REMOVE_ENTITY_EFFECT -> this.selfInvisibility.handle(event, this.plugin.configValues());
             case SET_PASSENGERS -> this.passengers.handle(event, this.plugin.configValues());
             case PLAYER_INFO_UPDATE -> this.playerInfoUpdate.handle(event, this.plugin.configValues());
             case TEAMS -> this.team.handle(event);
+        }
+    }
+
+    /**
+     * LibsDisguises cancels the native packets of a disguised player and sends its own past the
+     * listeners. Its cancelled spawn starts tracking the disguise, and the player's own state,
+     * such as invisibility or death, still comes from the cancelled packets.
+     */
+    private void handleCancelled(PacketSendEvent event, PacketType.Play.Server type) {
+        switch (type) {
+            case SPAWN_ENTITY, SPAWN_PLAYER -> this.spawn.handle(event, this.plugin.configValues(), true);
+            case ENTITY_STATUS -> this.death.handle(event, true);
+            case ENTITY_METADATA -> this.metadata.handle(event, this.plugin.configValues(), true);
         }
     }
 }

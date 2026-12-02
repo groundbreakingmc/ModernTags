@@ -39,6 +39,7 @@ public record ConfigValues(
         boolean autoDownloadUpdates,
         boolean useMinimessageColorizer,
         boolean hideTagWhenHasPassenger,
+        boolean showTagsAboveDisguises,
         int tickRate,
         boolean syncAnimationOnEachTarget,
         int conditionsRecheckRate,
@@ -84,6 +85,7 @@ public record ConfigValues(
             final boolean checkForUpdates = root.boolOr("updates.check", true);
             final boolean autoDownloadUpdates = root.boolOr("updates.auto-download", false);
             final boolean hideTagWhenHasPassenger = root.findBool("hide-tag-when-has-passenger");
+            final boolean showTagsAboveDisguises = root.boolOr("show-tags-above-disguises", false);
             final int tickRate = root.findInt("tick-rate");
             if (tickRate <= 0) throw new IllegalArgumentException("tick-rate must be positive");
             final boolean syncAnimationOnEachTarget = root.boolOr("sync-animation-on-each-target", true);
@@ -97,7 +99,7 @@ public record ConfigValues(
             final var modernFrames = new IdentityHashMap<ModernTag, List<ModernRenderer.CompiledFrame>>();
             final var selector = this.loadNameTags(root, modernFrames);
             return new ConfigValues(checkForUpdates, autoDownloadUpdates, this.useMinimessageColorizer,
-                    hideTagWhenHasPassenger, tickRate, syncAnimationOnEachTarget, conditionsRecheckRate,
+                    hideTagWhenHasPassenger, showTagsAboveDisguises, tickRate, syncAnimationOnEachTarget, conditionsRecheckRate,
                     belowNameValue, belowNameChar, selector, modernFrames);
         }
 

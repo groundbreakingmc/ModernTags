@@ -6,6 +6,7 @@ import com.github.groundbreakingmc.moderntags.config.model.LegacyTag;
 import com.github.groundbreakingmc.moderntags.config.model.ModernTag;
 import com.github.groundbreakingmc.moderntags.config.model.TagEntry;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
+import com.github.groundbreakingmc.moderntags.hook.LibsDisguisesHook;
 import com.github.groundbreakingmc.moderntags.util.PaperApi;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -35,19 +36,25 @@ public final class TagManager {
 
     private final ModernTags plugin;
     private final RenderTicker ticker;
+    /** LibsDisguises while it is enabled, otherwise null. */
+    private final @Nullable LibsDisguisesHook disguises;
 
     /**
      * Creates the manager; configuration is read from the current published generation.
      * Natively written packets are first compared with PacketEvents' encoding, so an
      * unsupported server protocol fails here, during startup.
      *
+     * @param plugin    the plugin that publishes the configuration
+     * @param disguises LibsDisguises when it is enabled, so disguised players can be tracked;
+     *                  null otherwise
      * @throws IllegalStateException when this server's protocol lays a packet out differently
      */
-    public TagManager(@NotNull ModernTags plugin) {
+    public TagManager(@NotNull ModernTags plugin, @Nullable LibsDisguisesHook disguises) {
         ModernRenderer.verify();
         LegacyRenderer.verify();
         this.plugin = plugin;
         this.ticker = new RenderTicker(plugin);
+        this.disguises = disguises;
     }
 
     /** Starts the common ticker after listener registration. */
@@ -80,7 +87,35 @@ public final class TagManager {
      * replaces the entry for that entity ID.
      */
     public void track(@NotNull Channel viewer, int entityId, @NotNull UUID ownerId, @NotNull ConfigValues config) {
-        final var target = this.getOrCreate(viewer, entityId, ownerId);
+        this.spawn(viewer, entityId, ownerId, false, config);
+    }
+
+    /**
+     * Records a player spawn that another listener cancelled, in the recipient's EventLoop.
+     * LibsDisguises cancels the spawn of a disguised player and sends the disguise past the
+     * listeners under the player's entity ID; the disguise is tracked like the player when
+     * LibsDisguises confirms that this viewer sees it. Other cancelled spawns are ignored.
+     *
+     * @param viewer   the recipient's connection
+     * @param entityId the entity ID of the cancelled spawn
+     * @param ownerId  the UUID of the cancelled spawn
+     * @param config   the configuration of the packet being handled
+     */
+    public void trackDisguise(@NotNull Channel viewer, int entityId, @NotNull UUID ownerId,
+                              @NotNull ConfigValues config) {
+        if (this.disguises == null) return;
+        final var owner = Bukkit.getPlayer(ownerId);
+        // Packet-only copies may reuse a real player's UUID, but not their entity ID.
+        if (owner == null || owner.getEntityId() != entityId) return;
+        final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
+        final var viewerId = user == null ? null : user.getUUID();
+        final var player = viewerId == null ? null : Bukkit.getPlayer(viewerId);
+        if (player == null || player == owner || !this.disguises.seesDisguise(player, owner)) return;
+        this.spawn(viewer, entityId, ownerId, true, config);
+    }
+
+    private void spawn(Channel viewer, int entityId, UUID ownerId, boolean disguised, ConfigValues config) {
+        final var target = this.getOrCreate(viewer, entityId, ownerId, disguised);
         target.dead = false;
         target.invisible = false;
         target.sneaking = false;
@@ -122,6 +157,15 @@ public final class TagManager {
     public boolean isTracked(@NotNull Channel viewer, int entityId) {
         final var state = ChannelState.get(viewer);
         return state != null && state.targets.containsKey(entityId);
+    }
+
+    /**
+     * Checks in the recipient's EventLoop whether the entity is a tracked disguise, whose
+     * native packets LibsDisguises cancels and replaces.
+     */
+    public boolean isDisguised(@NotNull Channel viewer, int entityId) {
+        final var target = this.tracked(viewer, entityId);
+        return target != null && target.disguised;
     }
 
     /**
@@ -185,7 +229,7 @@ public final class TagManager {
      * is available. Runs in its EventLoop and preserves flags across ordinary teleports.
      */
     public void positionSelf(@NotNull Channel viewer, int entityId, @NotNull UUID ownerId, @NotNull ConfigValues config) {
-        final var self = this.getOrCreate(viewer, entityId, ownerId);
+        final var self = this.getOrCreate(viewer, entityId, ownerId, false);
         self.dead = false;
         this.stopSubscription(self);
         self.destroyDisplay(viewer);
@@ -432,12 +476,14 @@ public final class TagManager {
     /** Hides the tag when nothing is selected; otherwise keeps or replaces the subscription for the chosen entry. */
     private void applySelection(Channel channel, int entityId, TrackedPlayer target, TagEntry entry,
                                 UUID viewerId, ClientVersion version, ConfigValues config) {
-        if (entry == null) {
+        final boolean modern = version.isNewerThanOrEquals(ClientVersion.V_1_19_4);
+        // A legacy tag is shown in the player's name, which a disguise replaces.
+        if (entry == null || target.disguised && !modern) {
             this.stopSubscription(target);
             target.hideTag(channel);
             return;
         }
-        final Object definition = version.isNewerThanOrEquals(ClientVersion.V_1_19_4) ? entry.modern() : entry.legacy();
+        final Object definition = modern ? entry.modern() : entry.legacy();
         final var current = target.subscription;
         if (current != null && current.config == config && current.definition == definition) return;
         this.stopSubscription(target);
@@ -512,9 +558,12 @@ public final class TagManager {
         final var owner = Bukkit.getPlayer(subscription.ownerId);
         final var identity = target.ownerState;
         if (owner == null || identity == null) return false;
-        this.renderTeam(channel, target,
-                target.team == null ? owner.getName() : target.team.playerName,
-                null, NamedTextColor.WHITE, Component.empty(), Component.empty(), false);
+        // A disguise shows no name of this player, so there is nothing to hide.
+        if (!target.disguised) {
+            this.renderTeam(channel, target,
+                    target.team == null ? owner.getName() : target.team.playerName,
+                    null, NamedTextColor.WHITE, Component.empty(), Component.empty(), false);
+        }
         // Only Spigot needs a Location; Paper reads the coordinates directly.
         final var location = PaperApi.ENTITY_COORDINATES ? null : owner.getLocation();
         final double x = location == null ? owner.getX() : location.getX();
@@ -559,9 +608,11 @@ public final class TagManager {
      * Whether the target's tag may be shown to this viewer. As in vanilla, a spectator viewer
      * sees invisible and spectator players with their tags; other viewers see neither. A
      * spectator's own tag stays hidden: it would follow the camera while spectating someone.
+     * A disguise shows the tag only when the configuration asks for it.
      */
     private boolean canRender(Channel viewer, TrackedPlayer target, ConfigValues config) {
         if (target.dead || config.hideTagWhenHasPassenger() && target.passengers.length != 0) return false;
+        if (target.disguised && !config.showTagsAboveDisguises()) return false;
         final var state = ChannelState.get(viewer);
         if (state == null) return !target.invisible;
         if (state.spectatorSelf != null) return !target.ownerId.equals(state.spectatorSelf);
@@ -613,18 +664,18 @@ public final class TagManager {
         return state.spectators != null && state.spectators.remove(ownerId);
     }
 
-    private TrackedPlayer getOrCreate(Channel viewer, int entityId, UUID ownerId) {
+    private TrackedPlayer getOrCreate(Channel viewer, int entityId, UUID ownerId, boolean disguised) {
         final var state = ChannelState.of(viewer, this);
         final var targets = state.targets;
         if (targets.isEmpty()) this.ticker.watch(state);
         final var target = targets.get(entityId);
-        if (target != null && target.ownerId.equals(ownerId)) return target;
+        if (target != null && target.ownerId.equals(ownerId) && target.disguised == disguised) return target;
         if (target != null) {
             this.stopSubscription(target);
             target.destroyDisplay(viewer);
             target.destroyTeam(viewer);
         }
-        final var created = new TrackedPlayer(ownerId);
+        final var created = new TrackedPlayer(ownerId, disguised);
         targets.put(entityId, created);
         return created;
     }
@@ -698,6 +749,8 @@ public final class TagManager {
     static final class TrackedPlayer {
 
         private final UUID ownerId;
+        /** Whether the entity is a LibsDisguises disguise of the owner rather than the owner's player entity. */
+        private final boolean disguised;
         private boolean dead;
         private boolean invisible;
         private boolean sneaking;
@@ -712,8 +765,9 @@ public final class TagManager {
         private ChannelState.OwnerSnapshot seenOwner;
         private ChannelState.ViewerSnapshot seenViewer;
 
-        private TrackedPlayer(UUID ownerId) {
+        private TrackedPlayer(UUID ownerId, boolean disguised) {
             this.ownerId = ownerId;
+            this.disguised = disguised;
         }
 
         private void destroyDisplay(Channel viewer) {
