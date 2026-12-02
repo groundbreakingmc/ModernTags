@@ -17,14 +17,16 @@ import java.util.Arrays;
  * straight into a pooled buffer and copy in the parts PacketEvents encoded once.
  * PacketEvents stays the reference for every layout: {@link #expect} compares a natively
  * written packet with the wrapper's own encoding at startup.
+ *
+ * <p>Packet handlers use it too, to send one encoding of a replacement packet to every viewer.
  */
-final class PacketBytes {
+public final class PacketBytes {
 
     private PacketBytes() {
     }
 
     /** Returns the packet as PacketEvents sends the wrapper: native packet ID, then content. */
-    static byte[] of(PacketWrapper<?> wrapper) {
+    public static byte[] of(PacketWrapper<?> wrapper) {
         final ByteBuf buffer = Unpooled.buffer();
         try {
             wrapper.buffer = buffer;
@@ -62,7 +64,7 @@ final class PacketBytes {
      * by its own sender, so packets written while handling it leave together with it; tasks of
      * our own and handlers of incoming packets call {@link Channel#flush()} when they finish.
      */
-    static void write(Channel viewer, ByteBuf packet) {
+    public static void write(Channel viewer, ByteBuf packet) {
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer, packet);
     }
 }
