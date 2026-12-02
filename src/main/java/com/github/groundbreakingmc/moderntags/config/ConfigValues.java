@@ -13,6 +13,7 @@ import com.github.groundbreakingmc.moderntags.text.TagTextResolver.NumericTempla
 import com.github.groundbreakingmc.mylib.config.Config;
 import com.github.groundbreakingmc.mylib.config.ConfigBackends;
 import com.github.groundbreakingmc.mylib.config.ConfigFactory;
+import com.github.groundbreakingmc.mylib.config.bukkit.BukkitYamlUpdater;
 import com.google.common.collect.ImmutableList;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -21,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,6 +33,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -52,6 +56,9 @@ public record ConfigValues(
         @NotNull Map<ModernTag, List<ModernRenderer.CompiledFrame>> modernFrames
 ) {
 
+    /** The {@code config-version} of the shipped config.yml; raise it when the file gets new keys. */
+    private static final double CONFIG_VERSION = 1.0;
+
     /** Copies prepared frame lists, preserving definition identity and preventing external mutation. */
     public ConfigValues {
         final var frames = new IdentityHashMap<ModernTag, List<ModernRenderer.CompiledFrame>>();
@@ -61,22 +68,29 @@ public record ConfigValues(
 
     /**
      * Loads and validates a complete snapshot; failure leaves the published configuration untouched.
+     * A config.yml of an older version is first brought up to the default's version: it gets the
+     * new keys with their comments, keeps the user's values, and the old file is kept as a backup.
      *
      * <p>Text actions an older GikyMessage had are rewritten in config.yml and in every tag file
      * read, see {@link TextMigration}.
      *
      * @param pluginFolder the plugin's data folder
+     * @param resources    the plugin's resources, such as {@code plugin::getResource}
      * @param textResolver compiles tag texts
      * @param logger       reports rewritten files
      * @return the loaded snapshot
      */
-    public static @NotNull ConfigValues of(@NotNull File pluginFolder, @NotNull TagTextResolver textResolver,
-                                           @NotNull Logger logger) {
+    public static @NotNull ConfigValues of(@NotNull File pluginFolder, @NotNull Function<String, InputStream> resources,
+                                           @NotNull TagTextResolver textResolver, @NotNull Logger logger) {
         final Config root;
         try {
             final var file = new File(pluginFolder, "config.yml");
             if (file.exists()) TextMigration.migrate(file, logger);
-            root = ConfigFactory.of(file).backend(ConfigBackends.CONFIGURATE_YAML).load();
+            root = ConfigFactory.of(pluginFolder, "config.yml", resources)
+                    .version(CONFIG_VERSION)
+                    .updater(new BukkitYamlUpdater("config-version", Set.of()))
+                    .backend(ConfigBackends.CONFIGURATE_YAML)
+                    .load();
         } catch (Exception ex) {
             throw new RuntimeException("[ModernTags] Failed to load config.yml from \"" + pluginFolder + "\"", ex);
         }

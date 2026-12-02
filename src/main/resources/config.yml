@@ -93,3 +93,10 @@ tags:
       - priority: 0
         modern: tags/vip.yml:modern
         legacy: tags/vip.yml:legacy
+
+# Version of this file. Do not change it: a file of an older version gets the new
+# settings with their comments on startup, and the old file is kept as a backup.
+# ──
+# Версия файла. Не меняйте её: файл старой версии при запуске получает новые
+# настройки с комментариями, а старый файл сохраняется как резервная копия.
+config-version: 1.0
