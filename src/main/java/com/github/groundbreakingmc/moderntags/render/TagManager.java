@@ -11,6 +11,7 @@ import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import org.bukkit.Bukkit;
 import com.github.groundbreakingmc.moderntags.render.ModernRenderer.CompiledFrame;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.CollisionRule;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.TeamMode;
 import io.netty.channel.Channel;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
@@ -156,25 +157,26 @@ public final class TagManager {
     private void renderTeam(Channel viewer, TrackedPlayer target, String playerName,
                             LegacyTag definition, NamedTextColor fallbackColor,
                             Component prefix, Component suffix, boolean visible) {
-        final var color = this.resolveColor(viewer, playerName, definition, fallbackColor);
+        final var source = this.sourceTeam(viewer, playerName);
+        final var color = resolveColor(source, definition, fallbackColor);
+        final var collisionRule = source.collisionRule();
         if (target.team == null) {
             final String name = target.ownerState.teamName;
-            LegacyRenderer.create(viewer, name, playerName, prefix, suffix, color, visible);
-            target.team = new ClientTeam(name, playerName, prefix, suffix, color, visible);
+            LegacyRenderer.create(viewer, name, playerName, prefix, suffix, color, collisionRule, visible);
+            target.team = new ClientTeam(name, playerName, prefix, suffix, color, collisionRule, visible);
         } else {
-            target.team.update(viewer, prefix, suffix, color, visible);
+            target.team.update(viewer, prefix, suffix, color, collisionRule, visible);
         }
         target.team.definition = definition;
         target.team.fallbackColor = fallbackColor;
         if (!visible) target.team.removeScore(viewer);
     }
 
-    private NamedTextColor resolveColor(Channel viewer, String playerName,
-                                        LegacyTag definition, NamedTextColor fallbackColor) {
+    private static NamedTextColor resolveColor(TeamStyle source, LegacyTag definition, NamedTextColor fallbackColor) {
         if (definition != null && !definition.preservePlayerNameColor()) return fallbackColor;
-        final var source = this.sourceTeamColor(viewer, playerName);
-        return source == null || definition != null && definition.ignoredColors().contains(source)
-                ? fallbackColor : source;
+        final var color = source.color();
+        return color == null || definition != null && definition.ignoredColors().contains(color)
+                ? fallbackColor : color;
     }
 
     /**
@@ -285,11 +287,14 @@ public final class TagManager {
     }
 
     /**
-     * Records source team colors and membership in the recipient's EventLoop.
+     * Records source team styles and player membership in the recipient's EventLoop.
      * Other team properties are ignored. Membership survives native despawn.
+     *
+     * @param style   the team's style for CREATE and UPDATE; ignored by other modes
+     * @param players the player entries of the packet
      */
     public void updateTeam(@NotNull Channel viewer, @NotNull String name, @NotNull TeamMode mode,
-                           @Nullable NamedTextColor color, @NotNull Collection<String> players) {
+                           @NotNull TeamStyle style, @NotNull Collection<String> players) {
         final var state = mode == TeamMode.CREATE ? ChannelState.of(viewer, this) : ChannelState.get(viewer);
         if (state == null) return;
         var teams = state.teams;
@@ -299,15 +304,15 @@ public final class TagManager {
             state.teams = teams;
         }
 
-        if (mode != TeamMode.CREATE && !teams.colors.containsKey(name)) return;
+        if (mode != TeamMode.CREATE && !teams.styles.containsKey(name)) return;
         switch (mode) {
             case CREATE -> {
-                if (teams.colors.containsKey(name)) teams.remove(name);
-                teams.colors.put(name, color);
+                if (teams.styles.containsKey(name)) teams.remove(name);
+                teams.styles.put(name, style);
                 for (final var player : players) teams.membership.put(player, name);
             }
             case REMOVE -> teams.remove(name);
-            case UPDATE -> teams.colors.put(name, color);
+            case UPDATE -> teams.styles.put(name, style);
             case ADD_ENTITIES -> {
                 for (final var player : players) teams.membership.put(player, name);
             }
@@ -318,21 +323,22 @@ public final class TagManager {
         for (final var target : state.targets.values()) {
             final var team = target.team;
             if (team == null) continue;
-            final var resolved = this.resolveColor(viewer, team.playerName, team.definition, team.fallbackColor);
-            team.update(viewer, team.prefix, team.suffix, resolved, team.visible);
+            final var source = this.sourceTeam(viewer, team.playerName);
+            team.update(viewer, team.prefix, team.suffix, resolveColor(source, team.definition, team.fallbackColor),
+                    source.collisionRule(), team.visible);
         }
     }
 
     /**
-     * Returns a player's source team color in the recipient's EventLoop.
-     * Null means no source color; the renderer chooses its configured fallback.
+     * Returns the style of a player's source team in the recipient's EventLoop, or
+     * {@link TeamStyle#NONE} when the player is in no source team.
      */
-    public @Nullable NamedTextColor sourceTeamColor(@NotNull Channel viewer, @NotNull String player) {
+    private TeamStyle sourceTeam(Channel viewer, String player) {
         final var state = ChannelState.get(viewer);
         final var teams = state == null ? null : state.teams;
-        if (teams == null) return null;
+        if (teams == null) return TeamStyle.NONE;
         final var name = teams.membership.get(player);
-        return name == null ? null : teams.colors.get(name);
+        return name == null ? TeamStyle.NONE : teams.styles.get(name);
     }
 
     /**
@@ -625,11 +631,12 @@ public final class TagManager {
 
     static final class SourceTeams {
 
-        private final Map<String, NamedTextColor> colors = new HashMap<>();
+        /** Shared styles by team name; see {@link TeamStyle#of}. */
+        private final Map<String, TeamStyle> styles = new HashMap<>();
         private final Map<String, String> membership = new HashMap<>();
 
         private void remove(String name) {
-            this.colors.remove(name);
+            this.styles.remove(name);
             final var iterator = this.membership.values().iterator();
             while (iterator.hasNext()) {
                 if (name.equals(iterator.next())) iterator.remove();
@@ -644,6 +651,7 @@ public final class TagManager {
         private Component prefix;
         private Component suffix;
         private NamedTextColor color;
+        private CollisionRule collisionRule;
         private boolean visible;
         private LegacyTag definition;
         private NamedTextColor fallbackColor;
@@ -651,22 +659,25 @@ public final class TagManager {
         private int score;
 
         private ClientTeam(String name, String playerName, Component prefix, Component suffix,
-                           NamedTextColor color, boolean visible) {
+                           NamedTextColor color, CollisionRule collisionRule, boolean visible) {
             this.name = name;
             this.playerName = playerName;
             this.prefix = prefix;
             this.suffix = suffix;
             this.color = color;
+            this.collisionRule = collisionRule;
             this.visible = visible;
         }
 
-        private void update(Channel viewer, Component prefix, Component suffix, NamedTextColor color, boolean visible) {
-            if (this.visible == visible && this.color == color
+        private void update(Channel viewer, Component prefix, Component suffix, NamedTextColor color,
+                            CollisionRule collisionRule, boolean visible) {
+            if (this.visible == visible && this.color == color && this.collisionRule == collisionRule
                     && this.prefix.equals(prefix) && this.suffix.equals(suffix)) return;
-            LegacyRenderer.update(viewer, this.name, prefix, suffix, color, visible);
+            LegacyRenderer.update(viewer, this.name, prefix, suffix, color, collisionRule, visible);
             this.prefix = prefix;
             this.suffix = suffix;
             this.color = color;
+            this.collisionRule = collisionRule;
             this.visible = visible;
         }
 
@@ -714,7 +725,8 @@ public final class TagManager {
         private void hideTag(Channel viewer) {
             this.destroyDisplay(viewer);
             if (this.team != null) {
-                this.team.update(viewer, this.team.prefix, this.team.suffix, this.team.color, false);
+                this.team.update(viewer, this.team.prefix, this.team.suffix, this.team.color,
+                        this.team.collisionRule, false);
                 this.team.removeScore(viewer);
             }
         }

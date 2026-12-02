@@ -28,6 +28,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,30 +49,31 @@ public final class LegacyRenderer {
     private static final byte[] NO_INFO = new byte[0];
 
     /**
-     * Encoded info of a team that hides names and has no prefix or suffix, by color.
-     * Covers every named color, so a lookup never misses. The arrays are never modified.
+     * Encoded info of a team that hides names and has no prefix or suffix, by collision rule
+     * and color. Covers every rule and named color, so a lookup never misses. The arrays are
+     * never modified.
      */
-    private static final Map<NamedTextColor, byte[]> HIDDEN_INFO = hiddenInfo();
+    private static final Map<CollisionRule, Map<NamedTextColor, byte[]>> HIDDEN_INFO = hiddenInfo();
 
     private LegacyRenderer() {
     }
 
     /**
      * Creates a client team containing one player, in the recipient's EventLoop.
-     * The caller supplies resolved text and color and records creation after return.
-     * The team name must be unused for this viewer and at most 16 characters for
+     * The caller supplies resolved text, color and collision rule and records creation after
+     * return. The team name must be unused for this viewer and at most 16 characters for
      * legacy compatibility. Modern tags use empty prefix/suffix and hidden names.
      */
     public static void create(@NotNull Channel viewer, @NotNull String teamName,
                                @NotNull String playerName, @NotNull Component prefix,
                                @NotNull Component suffix, @NotNull NamedTextColor color,
-                               boolean visible) {
-        final byte[] hidden = hiddenInfo(prefix, suffix, color, visible);
+                               @NotNull CollisionRule collisionRule, boolean visible) {
+        final byte[] hidden = hiddenInfo(prefix, suffix, color, collisionRule, visible);
         if (hidden != null) {
             PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.CREATE, hidden, playerName));
             return;
         }
-        final var info = teamInfo(prefix, suffix, color, visible);
+        final var info = teamInfo(prefix, suffix, color, collisionRule, visible);
         final var packet = new WrapperPlayServerTeams(teamName, TeamMode.CREATE, info, List.of(playerName));
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer, packet);
     }
@@ -88,13 +90,14 @@ public final class LegacyRenderer {
      */
     public static void update(@NotNull Channel viewer, @NotNull String teamName,
                                @NotNull Component prefix, @NotNull Component suffix,
-                               @NotNull NamedTextColor color, boolean visible) {
-        final byte[] hidden = hiddenInfo(prefix, suffix, color, visible);
+                               @NotNull NamedTextColor color, @NotNull CollisionRule collisionRule,
+                               boolean visible) {
+        final byte[] hidden = hiddenInfo(prefix, suffix, color, collisionRule, visible);
         if (hidden != null) {
             PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.UPDATE, hidden, null));
             return;
         }
-        final var info = teamInfo(prefix, suffix, color, visible);
+        final var info = teamInfo(prefix, suffix, color, collisionRule, visible);
         final var packet = new WrapperPlayServerTeams(teamName, TeamMode.UPDATE, info, List.of());
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer, packet);
     }
@@ -147,8 +150,9 @@ public final class LegacyRenderer {
     static void verify() {
         final var allocator = UnpooledByteBufAllocator.DEFAULT;
         final var color = NamedTextColor.RED;
-        final byte[] hidden = HIDDEN_INFO.get(color);
-        final var info = teamInfo(Component.empty(), Component.empty(), color, false);
+        final var collisionRule = CollisionRule.NEVER;
+        final byte[] hidden = HIDDEN_INFO.get(collisionRule).get(color);
+        final var info = teamInfo(Component.empty(), Component.empty(), color, collisionRule, false);
         // A member outside ASCII also checks that the length prefix counts UTF-8 bytes.
         final String team = "MT-12c";
         final String member = "\u0418\u0433\u0440\u043e\u043a_1";
@@ -198,29 +202,34 @@ public final class LegacyRenderer {
      * needs a wrapper. {@link Component#empty()} is one shared instance, so no text is compared.
      */
     private static byte @Nullable [] hiddenInfo(Component prefix, Component suffix,
-                                                NamedTextColor color, boolean visible) {
+                                                NamedTextColor color, CollisionRule collisionRule,
+                                                boolean visible) {
         return visible || prefix != Component.empty() || suffix != Component.empty()
-                ? null : HIDDEN_INFO.get(color);
+                ? null : HIDDEN_INFO.get(collisionRule).get(color);
     }
 
-    private static Map<NamedTextColor, byte[]> hiddenInfo() {
-        final var encoded = new IdentityHashMap<NamedTextColor, byte[]>();
+    private static Map<CollisionRule, Map<NamedTextColor, byte[]>> hiddenInfo() {
+        final var encoded = new EnumMap<CollisionRule, Map<NamedTextColor, byte[]>>(CollisionRule.class);
         // An UPDATE packet ends with its info, after the packet ID, a one-byte name and the mode;
         // verify() checks the result.
         final int head = ByteBufHelper.getByteSize(TEAMS) + 3;
-        for (final var color : NamedTextColor.NAMES.values()) {
-            final byte[] packet = PacketBytes.of(new WrapperPlayServerTeams("-", TeamMode.UPDATE,
-                    teamInfo(Component.empty(), Component.empty(), color, false), List.of()));
-            encoded.put(color, Arrays.copyOfRange(packet, Math.min(head, packet.length), packet.length));
+        for (final var collisionRule : CollisionRule.values()) {
+            final var byColor = new IdentityHashMap<NamedTextColor, byte[]>();
+            for (final var color : NamedTextColor.NAMES.values()) {
+                final byte[] packet = PacketBytes.of(new WrapperPlayServerTeams("-", TeamMode.UPDATE,
+                        teamInfo(Component.empty(), Component.empty(), color, collisionRule, false), List.of()));
+                byColor.put(color, Arrays.copyOfRange(packet, Math.min(head, packet.length), packet.length));
+            }
+            encoded.put(collisionRule, byColor);
         }
         return encoded;
     }
 
-    private static ScoreBoardTeamInfo teamInfo(Component prefix, Component suffix,
-                                               NamedTextColor color, boolean visible) {
+    private static ScoreBoardTeamInfo teamInfo(Component prefix, Component suffix, NamedTextColor color,
+                                               CollisionRule collisionRule, boolean visible) {
         return new ScoreBoardTeamInfo(
                 Component.empty(), prefix, suffix,
                 visible ? NameTagVisibility.ALWAYS : NameTagVisibility.NEVER,
-                CollisionRule.ALWAYS, color, OptionData.NONE);
+                collisionRule, color, OptionData.NONE);
     }
 }
