@@ -25,8 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>A connection plays two roles. As a viewer, only its own EventLoop touches
  * {@link #targets}, {@link #spectators}, {@link #teams} and {@link #belowName}. As a tag
- * owner, other EventLoops read the final {@link #tagEntityId}, {@link #tagUniqueId} and
- * {@link #teamName}, which are safely published by the attribute's atomic update. Condition
+ * owner, other EventLoops read the final {@link #tagEntityId} and {@link #tagUniqueId},
+ * which are safely published by the attribute's atomic update. Condition
  * snapshots are published separately by the ticker through volatile fields; the ticker also
  * keeps the owner's {@link #sources} here for its own use.
  *
@@ -50,11 +50,6 @@ final class ChannelState {
     final int tagEntityId = SpigotReflectionUtil.generateEntityId();
     /** UUID of this player's tag entity, fixed for the connection. */
     final @NotNull UUID tagUniqueId = UUID.randomUUID();
-    /**
-     * Name of the team that carries this player's tag for every viewer. Fixed for the connection
-     * like the tag identity it derives from, so no viewer builds the name again.
-     */
-    final @NotNull String teamName = "MT-" + Integer.toHexString(this.tagEntityId);
 
     /** Players this connection tracks, by entity ID. Viewer EventLoop only. */
     final @NotNull Int2ObjectMap<TagManager.TrackedPlayer> targets = new Int2ObjectOpenHashMap<>();
@@ -70,8 +65,8 @@ final class ChannelState {
      * vanilla, but not its own. Viewer EventLoop only.
      */
     @Nullable UUID spectatorSelf;
-    /** Team colors and membership advertised to this connection, created on first use. Viewer EventLoop only. */
-    TagManager.@Nullable SourceTeams teams;
+    /** Scoreboard teams of player entries on this connection's client. Viewer EventLoop only. */
+    final @NotNull ClientTeams teams;
     /** Current below-name label of our objective, or null when it does not exist. Viewer EventLoop only. */
     @Nullable Component belowName;
     /**
@@ -102,6 +97,7 @@ final class ChannelState {
     private ChannelState(Channel channel, TagManager tags) {
         this.channel = channel;
         this.tags = tags;
+        this.teams = new ClientTeams(channel);
     }
 
     /** Returns the state of the connection, or null when none was created yet. Any thread. */

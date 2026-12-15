@@ -13,7 +13,7 @@ import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import com.github.groundbreakingmc.moderntags.render.ModernRenderer.CompiledFrame;
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.CollisionRule;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.ScoreBoardTeamInfo;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.TeamMode;
 import io.netty.channel.Channel;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
@@ -25,8 +25,6 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.Component;
 
 import java.util.Collection;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 import java.util.Arrays;
 import java.util.concurrent.RejectedExecutionException;
@@ -107,11 +105,11 @@ public final class TagManager {
                               @NotNull ConfigValues config) {
         if (this.disguises == null) return;
         final var owner = Bukkit.getPlayer(ownerId);
-        // Packet-only copies may reuse a real player's UUID, but not their entity ID.
-        if (owner == null || owner.getEntityId() != entityId) return;
         final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
         final var viewerId = user == null ? null : user.getUUID();
         final var player = viewerId == null ? null : Bukkit.getPlayer(viewerId);
+        // Packet-only copies may reuse a real player's UUID, but not their entity ID.
+        if (owner == null || owner.getEntityId() != entityId) return;
         if (player == null) return;
         if (player == owner) {
             this.trackSelfDisguise(viewer, entityId, ownerId, owner, config);
@@ -167,7 +165,7 @@ public final class TagManager {
         final var target = state.targets.get(entityId);
         if (target == null) return null;
         this.stopSubscription(target);
-        target.destroyTeam(viewer);
+        target.releaseTeam(viewer);
         state.targets.remove(entityId);
         final var display = target.display;
         target.display = null;
@@ -214,8 +212,9 @@ public final class TagManager {
 
     /**
      * Removes all displays, teams and our objective in the viewer's EventLoop, then removes
-     * the connection's state. Without that state delayed attachments cannot reuse these
-     * entries, and the channel keeps no object of this class loader. Repeated calls are no-ops.
+     * the connection's state. Players return to their source teams. Without that state delayed
+     * attachments cannot reuse these entries, and the channel keeps no object of this class
+     * loader. Repeated calls are no-ops.
      */
     public void clear(@NotNull Channel viewer) {
         final var state = ChannelState.get(viewer);
@@ -223,9 +222,9 @@ public final class TagManager {
         for (final var target : state.targets.values()) {
             this.stopSubscription(target);
             target.destroyDisplay(viewer);
-            target.destroyTeam(viewer);
         }
         state.targets.clear();
+        state.teams.clear();
         if (state.belowName != null) LegacyRenderer.destroyBelowName(viewer);
         ChannelState.discard(viewer);
         viewer.flush();
@@ -241,30 +240,12 @@ public final class TagManager {
         state.belowName = label;
     }
 
-    /** Creates or updates the target's team. A new team takes its name from the resolved owner state. */
+    /** Shows a tag through the target's team, taking the player's team on first use. */
     private void renderTeam(Channel viewer, TrackedPlayer target, String playerName,
-                            LegacyTag definition, NamedTextColor fallbackColor,
-                            Component prefix, Component suffix, boolean visible) {
-        final var source = this.sourceTeam(viewer, playerName);
-        final var color = resolveColor(source, definition, fallbackColor);
-        final var collisionRule = source.collisionRule();
-        if (target.team == null) {
-            final String name = target.ownerState.teamName;
-            LegacyRenderer.create(viewer, name, playerName, prefix, suffix, color, collisionRule, visible);
-            target.team = new ClientTeam(name, playerName, prefix, suffix, color, collisionRule, visible);
-        } else {
-            target.team.update(viewer, prefix, suffix, color, collisionRule, visible);
-        }
-        target.team.definition = definition;
-        target.team.fallbackColor = fallbackColor;
-        if (!visible) target.team.removeScore(viewer);
-    }
-
-    private static NamedTextColor resolveColor(TeamStyle source, LegacyTag definition, NamedTextColor fallbackColor) {
-        if (definition != null && !definition.preservePlayerNameColor()) return fallbackColor;
-        final var color = source.color();
-        return color == null || definition != null && definition.ignoredColors().contains(color)
-                ? fallbackColor : color;
+                            @Nullable LegacyTag definition, NamedTextColor fallbackColor,
+                            @Nullable Component prefix, @Nullable Component suffix, boolean visible) {
+        if (target.team == null) target.team = ChannelState.of(viewer, this).teams.hold(playerName);
+        target.team.show(definition, fallbackColor, prefix, suffix, visible);
     }
 
     /**
@@ -383,58 +364,15 @@ public final class TagManager {
     }
 
     /**
-     * Records source team styles and player membership in the recipient's EventLoop.
-     * Other team properties are ignored. Membership survives native despawn.
+     * Records a source team change in the recipient's EventLoop, after the packet without player
+     * entries was written; see {@link ClientTeams}.
      *
-     * @param style   the team's style for CREATE and UPDATE; ignored by other modes
+     * @param info    the team's properties for CREATE and UPDATE; ignored by other modes
      * @param players the player entries of the packet
      */
     public void updateTeam(@NotNull Channel viewer, @NotNull String name, @NotNull TeamMode mode,
-                           @NotNull TeamStyle style, @NotNull Collection<String> players) {
-        final var state = mode == TeamMode.CREATE ? ChannelState.of(viewer, this) : ChannelState.get(viewer);
-        if (state == null) return;
-        var teams = state.teams;
-        if (teams == null) {
-            if (mode != TeamMode.CREATE) return;
-            teams = new SourceTeams();
-            state.teams = teams;
-        }
-
-        if (mode != TeamMode.CREATE && !teams.styles.containsKey(name)) return;
-        switch (mode) {
-            case CREATE -> {
-                if (teams.styles.containsKey(name)) teams.remove(name);
-                teams.styles.put(name, style);
-                for (final var player : players) teams.membership.put(player, name);
-            }
-            case REMOVE -> teams.remove(name);
-            case UPDATE -> teams.styles.put(name, style);
-            case ADD_ENTITIES -> {
-                for (final var player : players) teams.membership.put(player, name);
-            }
-            case REMOVE_ENTITIES -> {
-                for (final var player : players) teams.membership.remove(player, name);
-            }
-        }
-        for (final var target : state.targets.values()) {
-            final var team = target.team;
-            if (team == null) continue;
-            final var source = this.sourceTeam(viewer, team.playerName);
-            team.update(viewer, team.prefix, team.suffix, resolveColor(source, team.definition, team.fallbackColor),
-                    source.collisionRule(), team.visible);
-        }
-    }
-
-    /**
-     * Returns the style of a player's source team in the recipient's EventLoop, or
-     * {@link TeamStyle#NONE} when the player is in no source team.
-     */
-    private TeamStyle sourceTeam(Channel viewer, String player) {
-        final var state = ChannelState.get(viewer);
-        final var teams = state == null ? null : state.teams;
-        if (teams == null) return TeamStyle.NONE;
-        final var name = teams.membership.get(player);
-        return name == null ? TeamStyle.NONE : teams.styles.get(name);
+                           @Nullable ScoreBoardTeamInfo info, @NotNull Collection<String> players) {
+        ChannelState.of(viewer, this).teams.updateSource(name, mode, info, players);
     }
 
     /**
@@ -614,8 +552,8 @@ public final class TagManager {
         // A disguise shows no name of this player, so there is nothing to hide.
         if (!target.disguised) {
             this.renderTeam(channel, target,
-                    target.team == null ? owner.getName() : target.team.playerName,
-                    null, NamedTextColor.WHITE, Component.empty(), Component.empty(), false);
+                    target.team == null ? owner.getName() : target.team.playerName(),
+                    null, NamedTextColor.WHITE, null, null, false);
         }
         // Only Spigot needs a Location; Paper reads the coordinates directly.
         final var location = PaperApi.ENTITY_COORDINATES ? null : owner.getLocation();
@@ -638,7 +576,7 @@ public final class TagManager {
         final var channel = subscription.viewer.channel;
         final String playerName;
         if (target.team != null) {
-            playerName = target.team.playerName;
+            playerName = target.team.playerName();
         } else {
             final var owner = Bukkit.getPlayer(subscription.ownerId);
             if (owner == null || target.ownerState == null) return false;
@@ -648,7 +586,7 @@ public final class TagManager {
         this.renderTeam(channel, target, playerName, definition,
                 definition.frames().get(frame.index()).nameColor(), frame.text(), frame.suffix(), true);
         this.ensureBelowName(channel, subscription.config);
-        target.team.updateScore(channel, frame.score());
+        target.team.updateScore(frame.score());
         return true;
     }
 
@@ -728,77 +666,11 @@ public final class TagManager {
         if (target != null) {
             this.stopSubscription(target);
             target.destroyDisplay(viewer);
-            target.destroyTeam(viewer);
+            target.releaseTeam(viewer);
         }
         final var created = new TrackedPlayer(ownerId, disguised);
         targets.put(entityId, created);
         return created;
-    }
-
-    static final class SourceTeams {
-
-        /** Shared styles by team name; see {@link TeamStyle#of}. */
-        private final Map<String, TeamStyle> styles = new HashMap<>();
-        private final Map<String, String> membership = new HashMap<>();
-
-        private void remove(String name) {
-            this.styles.remove(name);
-            final var iterator = this.membership.values().iterator();
-            while (iterator.hasNext()) {
-                if (name.equals(iterator.next())) iterator.remove();
-            }
-        }
-    }
-
-    private static final class ClientTeam {
-
-        private final String name;
-        private final String playerName;
-        private Component prefix;
-        private Component suffix;
-        private NamedTextColor color;
-        private CollisionRule collisionRule;
-        private boolean visible;
-        private LegacyTag definition;
-        private NamedTextColor fallbackColor;
-        private boolean scorePresent;
-        private int score;
-
-        private ClientTeam(String name, String playerName, Component prefix, Component suffix,
-                           NamedTextColor color, CollisionRule collisionRule, boolean visible) {
-            this.name = name;
-            this.playerName = playerName;
-            this.prefix = prefix;
-            this.suffix = suffix;
-            this.color = color;
-            this.collisionRule = collisionRule;
-            this.visible = visible;
-        }
-
-        private void update(Channel viewer, Component prefix, Component suffix, NamedTextColor color,
-                            CollisionRule collisionRule, boolean visible) {
-            if (this.visible == visible && this.color == color && this.collisionRule == collisionRule
-                    && this.prefix.equals(prefix) && this.suffix.equals(suffix)) return;
-            LegacyRenderer.update(viewer, this.name, prefix, suffix, color, collisionRule, visible);
-            this.prefix = prefix;
-            this.suffix = suffix;
-            this.color = color;
-            this.collisionRule = collisionRule;
-            this.visible = visible;
-        }
-
-        private void updateScore(Channel viewer, int value) {
-            if (this.scorePresent && this.score == value) return;
-            LegacyRenderer.updateScore(viewer, this.playerName, value);
-            this.score = value;
-            this.scorePresent = true;
-        }
-
-        private void removeScore(Channel viewer) {
-            if (!this.scorePresent) return;
-            LegacyRenderer.removeScore(viewer, this.playerName);
-            this.scorePresent = false;
-        }
     }
 
     static final class TrackedPlayer {
@@ -811,7 +683,8 @@ public final class TagManager {
         private boolean sneaking;
         private int[] passengers = IntArrays.EMPTY_ARRAY;
         private ModernDisplay display;
-        private ClientTeam team;
+        /** The player's team while this target's tag uses it. */
+        private ClientTeams.Team team;
         private RenderTicker.Subscription subscription;
         private boolean pendingSelection = true;
         /** Owner connection state, resolved by the last trigger-time selection. */
@@ -834,16 +707,15 @@ public final class TagManager {
         private void hideTag(Channel viewer) {
             this.destroyDisplay(viewer);
             if (this.team != null) {
-                this.team.update(viewer, this.team.prefix, this.team.suffix, this.team.color,
-                        this.team.collisionRule, false);
-                this.team.removeScore(viewer);
+                this.team.hide();
             }
         }
 
-        private void destroyTeam(Channel viewer) {
+        /** Gives the player's team back: it returns to the source team's look, or goes when unlisted. */
+        private void releaseTeam(Channel viewer) {
             if (this.team == null) return;
-            this.team.removeScore(viewer);
-            LegacyRenderer.destroy(viewer, this.team.name);
+            final var state = ChannelState.get(viewer);
+            if (state != null) state.teams.release(this.team);
             this.team = null;
         }
     }

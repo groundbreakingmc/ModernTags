@@ -32,13 +32,14 @@ import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Scoreboard team operations shared by legacy nametags and modern name hiding.
- * Name-hiding teams without text, the only kind modern tags use, are written straight
- * into a pooled buffer around info that PacketEvents encoded once; see {@link PacketBytes}.
- * Teams with text still go through a wrapper.
+ * Name-hiding teams without text, which modern tags give players outside foreign teams, are
+ * written straight into a pooled buffer around info that PacketEvents encoded once; see
+ * {@link PacketBytes}. Other teams go through a wrapper.
  */
 public final class LegacyRenderer {
 
@@ -59,21 +60,21 @@ public final class LegacyRenderer {
     }
 
     /**
-     * Creates a client team containing one player, in the recipient's EventLoop.
-     * The caller supplies resolved text, color and collision rule and records creation after
-     * return. The team name must be unused for this viewer and at most 16 characters for
-     * legacy compatibility. Modern tags use empty prefix/suffix and hidden names.
+     * Creates a client team containing one player, in the recipient's EventLoop. The team name
+     * must be unused for this viewer and, for clients before 1.18, at most 16 characters.
+     *
+     * @param viewer     the recipient's connection
+     * @param teamName   the new team
+     * @param info       the team's properties; never modified
+     * @param playerName the only entry
      */
     public static void create(@NotNull Channel viewer, @NotNull String teamName,
-                               @NotNull String playerName, @NotNull Component prefix,
-                               @NotNull Component suffix, @NotNull NamedTextColor color,
-                               @NotNull CollisionRule collisionRule, boolean visible) {
-        final byte[] hidden = hiddenInfo(prefix, suffix, color, collisionRule, visible);
+                              @NotNull ScoreBoardTeamInfo info, @NotNull String playerName) {
+        final byte[] hidden = hiddenInfo(info);
         if (hidden != null) {
             PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.CREATE, hidden, playerName));
             return;
         }
-        final var info = teamInfo(prefix, suffix, color, collisionRule, visible);
         final var packet = new WrapperPlayServerTeams(teamName, TeamMode.CREATE, info, List.of(playerName));
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer, packet);
     }
@@ -84,22 +85,65 @@ public final class LegacyRenderer {
     }
 
     /**
-     * Updates an existing team's full properties without changing membership.
-     * Call in the recipient's EventLoop only when the applied properties differ.
-     * Modern mode uses empty prefix/suffix and visible=false, including color updates.
+     * Adds a player to an existing team in the recipient's EventLoop. The client takes the player
+     * out of their previous team, as the server's own packets do.
+     *
+     * @param viewer     the recipient's connection
+     * @param teamName   the team the client already knows
+     * @param playerName the entry to add
      */
-    public static void update(@NotNull Channel viewer, @NotNull String teamName,
-                               @NotNull Component prefix, @NotNull Component suffix,
-                               @NotNull NamedTextColor color, @NotNull CollisionRule collisionRule,
-                               boolean visible) {
-        final byte[] hidden = hiddenInfo(prefix, suffix, color, collisionRule, visible);
+    public static void join(@NotNull Channel viewer, @NotNull String teamName, @NotNull String playerName) {
+        PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.ADD_ENTITIES, NO_INFO, playerName));
+    }
+
+    /**
+     * Removes a player from a team in the recipient's EventLoop. The client disconnects when the
+     * player is not in that team, so call it only when the player certainly is.
+     *
+     * @param viewer     the recipient's connection
+     * @param teamName   the team the client has the player in
+     * @param playerName the entry to remove
+     */
+    public static void leave(@NotNull Channel viewer, @NotNull String teamName, @NotNull String playerName) {
+        PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.REMOVE_ENTITIES, NO_INFO, playerName));
+    }
+
+    /**
+     * Updates an existing team's full properties without changing membership, in the recipient's
+     * EventLoop. Call it only when the properties differ.
+     *
+     * @param viewer   the recipient's connection
+     * @param teamName the team the client knows
+     * @param info     the team's properties; never modified
+     */
+    public static void update(@NotNull Channel viewer, @NotNull String teamName, @NotNull ScoreBoardTeamInfo info) {
+        final byte[] hidden = hiddenInfo(info);
         if (hidden != null) {
             PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.UPDATE, hidden, null));
             return;
         }
-        final var info = teamInfo(prefix, suffix, color, collisionRule, visible);
         final var packet = new WrapperPlayServerTeams(teamName, TeamMode.UPDATE, info, List.of());
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer, packet);
+    }
+
+    /**
+     * Returns whether two team infos write the same packet. Infos decoded from one broadcast are
+     * the same instance; text is compared only when the instances differ.
+     *
+     * @param first  an info, or null
+     * @param second another info, or null
+     * @return true when both are null or carry equal properties
+     */
+    public static boolean sameInfo(@Nullable ScoreBoardTeamInfo first, @Nullable ScoreBoardTeamInfo second) {
+        if (first == second) return true;
+        if (first == null || second == null) return false;
+        return first.getTagVisibility() == second.getTagVisibility()
+                && first.getCollisionRule() == second.getCollisionRule()
+                && first.getColor() == second.getColor()
+                && first.getOptionData() == second.getOptionData()
+                && Objects.equals(first.getPrefix(), second.getPrefix())
+                && Objects.equals(first.getSuffix(), second.getSuffix())
+                && Objects.equals(first.getDisplayName(), second.getDisplayName());
     }
 
     /** Creates and displays the viewer's single below-name objective in its EventLoop. */
@@ -162,6 +206,10 @@ public final class LegacyRenderer {
                 teamPacket(allocator, team, TeamMode.UPDATE, hidden, null));
         PacketBytes.expect(new WrapperPlayServerTeams(team, TeamMode.REMOVE, (ScoreBoardTeamInfo) null, List.of()),
                 teamPacket(allocator, team, TeamMode.REMOVE, NO_INFO, null));
+        PacketBytes.expect(new WrapperPlayServerTeams(team, TeamMode.ADD_ENTITIES, (ScoreBoardTeamInfo) null, List.of(member)),
+                teamPacket(allocator, team, TeamMode.ADD_ENTITIES, NO_INFO, member));
+        PacketBytes.expect(new WrapperPlayServerTeams(team, TeamMode.REMOVE_ENTITIES, (ScoreBoardTeamInfo) null, List.of(member)),
+                teamPacket(allocator, team, TeamMode.REMOVE_ENTITIES, NO_INFO, member));
     }
 
     /** Writes a team packet: name, mode, then the info and the single member its mode carries. */
@@ -201,11 +249,12 @@ public final class LegacyRenderer {
      * Returns the prepared info for a name-hiding team without text, or null when the team
      * needs a wrapper. {@link Component#empty()} is one shared instance, so no text is compared.
      */
-    private static byte @Nullable [] hiddenInfo(Component prefix, Component suffix,
-                                                NamedTextColor color, CollisionRule collisionRule,
-                                                boolean visible) {
-        return visible || prefix != Component.empty() || suffix != Component.empty()
-                ? null : HIDDEN_INFO.get(collisionRule).get(color);
+    private static byte @Nullable [] hiddenInfo(ScoreBoardTeamInfo info) {
+        final var color = info.getColor();
+        return info.getTagVisibility() != NameTagVisibility.NEVER || info.getOptionData() != OptionData.NONE
+                || color == null || info.getPrefix() != Component.empty() || info.getSuffix() != Component.empty()
+                || info.getDisplayName() != Component.empty()
+                ? null : HIDDEN_INFO.get(info.getCollisionRule()).get(color);
     }
 
     private static Map<CollisionRule, Map<NamedTextColor, byte[]>> hiddenInfo() {
