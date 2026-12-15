@@ -133,19 +133,34 @@ public final class ConditionParser {
             return ConditionValues.placeholder(key);
         }
 
-        final boolean variable = peek == '{';
-        if (variable) {
+        if (peek == '{') {
             this.consume();
+            final var identifier = this.parseIdentifier();
+            this.skipWhitespace();
+            return this.parseVariable(identifier);
         }
 
-        final var identifier = this.parseIdentifier();
+        // A word is a function when '(' follows it, and text otherwise, so text needs no quotes.
+        final var word = this.parseWord();
         this.skipWhitespace();
-
-        if (!variable) {
-            return this.parseFunctionCall(identifier);
+        if (this.pos < this.chars.length && this.chars[this.pos] == '(') {
+            return this.parseFunctionCall(word);
         }
+        return ConditionValues.literal(word);
+    }
 
-        return this.parseVariable(identifier);
+    /** Reads unquoted text up to whitespace or a character with a meaning in conditions. */
+    private String parseWord() {
+        final int start = this.pos;
+        while (this.pos < this.chars.length && !Character.isWhitespace(this.chars[this.pos])
+                && "()!=<>&|,'\"%{}".indexOf(this.chars[this.pos]) < 0) {
+            this.pos++;
+        }
+        if (start == this.pos) {
+            throw new IllegalArgumentException("Expected a value at position " + this.pos
+                    + " in expression: " + this.rawCondition);
+        }
+        return this.rawCondition.substring(start, this.pos);
     }
 
     private ValueProvider<?> parseFunctionCall(String functionName) {

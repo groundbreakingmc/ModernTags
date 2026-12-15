@@ -47,12 +47,15 @@ You can use:
 - `&&` (and), `||` (or), `!` (not) and parentheses
 - `==`, `!=`, `>`, `>=`, `<`, `<=`
 
-Text goes in quotes, numbers without them:
+Text may go in quotes or without them; a word followed by `(` is a function. Text with spaces
+or with characters such as `=`, `!`, `&`, `|`, `(` and `,` needs quotes:
 
 ```text
+%luckperms_primary_group_name% == vip
 %luckperms_primary_group_name% == 'vip'
+%player_name% == GroundbreakingMC
+%player_displayname% == 'Big Boss'
 %player_level% >= 10
-%player_level% == 10
 ```
 
 A placeholder that answers yes or no can be used alone, for example
