@@ -49,7 +49,7 @@ frames:
     # Max line width in pixels (integer).
     # ──
     # Максимальная ширина строки в пикселях (integer).
-    line-width: 200
+    line-width: 300
 
     # Use the standard Minecraft text background instead of background-color.
     # ──
