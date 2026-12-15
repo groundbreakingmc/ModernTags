@@ -29,15 +29,16 @@ public final class TagTextResolver {
     // or parser instance, so the same parser must be reported every time.
     private static final Function<String, Component> MINI_MESSAGE_VAULT =
             raw -> raw.isEmpty() ? Component.empty() : MiniMessage.miniMessage().deserialize(raw);
-    private static final Function<String, Component> LEGACY_VAULT =
-            raw -> raw.isEmpty() ? Component.empty() : LegacyComponentSerializer.legacyAmpersand().deserialize(raw);
-    private static final LegacyComponentSerializer AMPERSAND_COLORS =
-            LegacyComponentSerializer.builder().character('&').hexColors().build();
-    private static final LegacyComponentSerializer SECTION_COLORS =
-            LegacyComponentSerializer.builder().character('§').hexColors().build();
-    /** PlaceholderAPI expansions color their values with either character, &#RRGGBB included. */
-    private static final Function<String, Component> PAPI_COLORS =
-            raw -> (raw.indexOf('§') >= 0 ? SECTION_COLORS : AMPERSAND_COLORS).deserialize(raw);
+    /**
+     * Prefixes, suffixes and PlaceholderAPI values come colored with either character, sometimes
+     * both in one value: {@code &c}, {@code &#RRGGBB} and {@code &x&R&R&G&G&B&B}, or the same with
+     * {@code §}, as plugins that translate colors before storing them write it. Adventure reads one
+     * character, so {@code §} becomes {@code &} first. A {@code §} code left in the text is not shown
+     * as it is: the client applies each one it knows as a legacy color, so every digit of
+     * {@code §x§R§R§G§G§B§B} recolors the text and the last one wins.
+     */
+    private static final Function<String, Component> LEGACY_COLORS = raw -> raw.isEmpty() ? Component.empty()
+            : LegacyComponentSerializer.legacyAmpersand().deserialize(raw.replace('§', '&'));
 
     private final Logger logger;
     private final @Nullable Chat chat;
@@ -139,7 +140,7 @@ public final class TagTextResolver {
     private @NotNull ValueResolver<Context> bindVault(boolean owner, boolean prefix, boolean miniMessageVault) {
         // No report: without Vault chat the placeholder stays literal, as with any unknown value.
         if (this.chat == null) return (pair, value) -> { };
-        final var parser = miniMessageVault ? MINI_MESSAGE_VAULT : LEGACY_VAULT;
+        final var parser = miniMessageVault ? MINI_MESSAGE_VAULT : LEGACY_COLORS;
         return owner
                 ? (pair, value) -> value.component(this.vaultRaw(pair.owner(), prefix), parser)
                 : (pair, value) -> value.component(this.vaultRaw(pair.viewer(), prefix), parser);
@@ -153,7 +154,7 @@ public final class TagTextResolver {
                 // Plain text is reported as it is; colored text is parsed, which a binding
                 // repeats only when the string changes.
                 if (raw == null || raw.indexOf('&') < 0 && raw.indexOf('§') < 0) value.text(raw);
-                else value.component(raw, PAPI_COLORS);
+                else value.component(raw, LEGACY_COLORS);
             };
         }
 
@@ -222,7 +223,7 @@ public final class TagTextResolver {
 
     private @Nullable Component vaultComponent(@NotNull Player player, boolean prefix, boolean miniMessageVault) {
         if (this.chat == null) return null;
-        return (miniMessageVault ? MINI_MESSAGE_VAULT : LEGACY_VAULT).apply(this.vaultRaw(player, prefix));
+        return (miniMessageVault ? MINI_MESSAGE_VAULT : LEGACY_COLORS).apply(this.vaultRaw(player, prefix));
     }
 
     /** The player's raw prefix or suffix, empty when there is none. Requires Vault chat. */

@@ -50,11 +50,12 @@ it without `%` and with `owner:` or `viewer:` in front.
 | `%player_level%` | `{owner:player_level}` or `{viewer:player_level}` |
 | `%rel_...%` | `{rel:...}` |
 
-ModernTags parses legacy colors in PlaceholderAPI values: `&a`, `§a` and `&#RRGGBB`.
-Vault `prefix` and `suffix` values use MiniMessage when `vault-mm-formatting: true`, and legacy
-formatting when it is `false`. This setting only affects those values; tag templates always use
-GikyMessage. A value's formatting ends with the placeholder, so the text after it keeps the
-template's color and style. Placeholder values are not parsed as GikyMessage segments or actions.
+ModernTags parses legacy colors in PlaceholderAPI values: `&a`, `&#RRGGBB` and
+`&x&R&R&G&G&B&B`, the same with `§`, or both in one value. Vault `prefix` and `suffix` values
+use MiniMessage when `vault-mm-formatting: true`, and these legacy colors when it is `false`.
+This setting only affects those values; tag templates always use GikyMessage. A value's
+formatting ends with the placeholder, so the text after it keeps the template's color and
+style. Placeholder values are not parsed as GikyMessage segments or actions.
 
 ## Relational placeholders
 
