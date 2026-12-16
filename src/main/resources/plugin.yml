@@ -7,7 +7,7 @@ author: "GroundbreakingMC"
 website: "https://github.com/groundbreakingmc"
 
 depend: [ "packetevents" ]
-softdepend: [ "PlaceholderAPI", "Vault", "LuckPerms", "LibsDisguises" ]
+softdepend: [ "PlaceholderAPI", "Vault", "LuckPerms", "LibsDisguises", "TAB" ]
 libraries: [ "org.spongepowered:configurate-yaml:4.2.0" ]
 
 commands:

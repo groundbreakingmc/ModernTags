@@ -39,7 +39,8 @@ import java.util.concurrent.RejectedExecutionException;
  *
  * <p>Bukkit knows only the teams of a player's Bukkit scoreboard. Teams that plugins send as
  * packets stay unknown until they are sent again, so until then players of those teams get our
- * team without their team's color and tab list position.
+ * team without their team's color and tab list position. TAB is asked to send them again by
+ * {@link com.github.groundbreakingmc.moderntags.hook.TabHook}.
  */
 public final class OnlinePlayers {
 
