@@ -3,6 +3,7 @@ package com.github.groundbreakingmc.moderntags;
 import com.github.groundbreakingmc.moderntags.command.ModernTagsCommand;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
 import com.github.groundbreakingmc.moderntags.hook.LibsDisguisesHook;
+import com.github.groundbreakingmc.moderntags.listener.OnlinePlayers;
 import com.github.groundbreakingmc.moderntags.listener.PacketListener;
 import com.github.groundbreakingmc.moderntags.render.TagManager;
 import com.github.groundbreakingmc.moderntags.text.TagTextResolver;
@@ -36,6 +37,7 @@ public final class ModernTags extends JavaPlugin {
         this.packetListener = PacketEvents.getAPI().getEventManager().registerListener(
                 new PacketListener(this, this.tags, disguises != null));
         this.tags.start();
+        OnlinePlayers.track(this, this.tags, disguises);
 
         final var updatesChecker = new UpdatesChecker(this,
                 "https://raw.githubusercontent.com/groundbreakingmc/ModernTags/main/update.txt",
