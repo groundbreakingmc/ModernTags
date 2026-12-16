@@ -159,8 +159,9 @@ public final class RenderTicker {
     }
 
     /**
-     * Returns the owner's source for the subscription's definition, creating it on first use.
-     * Idle sources of a replaced configuration are dropped on the way: nothing asks for them again.
+     * Returns the owner's source for the subscription's definition and disguise, creating it on
+     * first use. Idle sources of a replaced configuration are dropped on the way, as nothing asks
+     * for them again, and so are idle ones of a disguise, as the next disguise rarely looks the same.
      */
     private Source source(Subscription subscription) {
         var sources = subscription.owner.sources;
@@ -171,10 +172,14 @@ public final class RenderTicker {
         }
         for (int i = sources.size() - 1; i >= 0; i--) {
             final var source = sources.get(i);
-            if (source.definition == subscription.definition) return source;
-            if (source.config != subscription.config && source.activeIndex < 0) sources.remove(i);
+            if (source.definition == subscription.definition
+                    && Objects.equals(source.lookName, subscription.lookName)) return source;
+            if (source.activeIndex < 0 && (source.config != subscription.config || source.lookName != null)) {
+                sources.remove(i);
+            }
         }
-        final var created = new Source(subscription.ownerId, subscription.config, subscription.definition);
+        final var created = new Source(subscription.ownerId, subscription.lookName, subscription.config,
+                subscription.definition);
         sources.add(created);
         return created;
     }
@@ -340,6 +345,8 @@ public final class RenderTicker {
         } finally {
             this.players.owner = null;
             this.players.viewer = null;
+            this.players.look = this.players;
+            this.players.lookView.player = null;
         }
     }
 
@@ -375,6 +382,7 @@ public final class RenderTicker {
         final var owner = Bukkit.getPlayer(source.ownerId);
         if (owner == null) return;
         this.players.owner = owner;
+        if (source.lookName != null) this.pointAtLook(source);
         if (due) {
             this.players.viewer = owner;
             // The frame a source held before it went idle is still its previous one here, so an
@@ -400,6 +408,17 @@ public final class RenderTicker {
             source.nextTextTick = !complete ? this.tick
                     : textRate > 0 ? this.tick + textRate : Long.MAX_VALUE;
         }
+    }
+
+    /**
+     * Points the context at the player the source's disguise looks like while they are online;
+     * otherwise the wearer's own values are shown.
+     */
+    private void pointAtLook(Source source) {
+        final var look = Bukkit.getPlayerExact(source.lookName);
+        if (look == null) return;
+        this.players.lookView.player = look;
+        this.players.look = this.players.lookView;
     }
 
     /**
@@ -498,7 +517,13 @@ public final class RenderTicker {
         /** State of the owner's connection, which keeps that owner's sources. */
         final ChannelState owner;
         final int entityId;
+        /** The player whose entity carries the tag: the wearer of a player disguise. */
         final UUID ownerId;
+        /**
+         * The name of the player a player disguise shows the tag of, whose values its placeholders
+         * show; null for the owner's own tag. Sources differ by it.
+         */
+        final @Nullable String lookName;
         final UUID viewerId;
         final ConfigValues config;
         final Object definition;
@@ -508,12 +533,13 @@ public final class RenderTicker {
         volatile Frame latest;
         Frame applied;
 
-        Subscription(ChannelState viewer, ChannelState owner, int entityId, UUID ownerId, UUID viewerId,
-                     ConfigValues config, Object definition) {
+        Subscription(ChannelState viewer, ChannelState owner, int entityId, UUID ownerId, @Nullable String lookName,
+                     UUID viewerId, ConfigValues config, Object definition) {
             this.viewer = viewer;
             this.owner = owner;
             this.entityId = entityId;
             this.ownerId = ownerId;
+            this.lookName = lookName;
             this.viewerId = viewerId;
             this.config = config;
             this.definition = definition;
@@ -535,6 +561,9 @@ public final class RenderTicker {
     private static final class Players implements TagTextResolver.Context {
         private Player owner;
         private Player viewer;
+        /** This context, or {@link #lookView} above a disguise whose player is online. */
+        private TagTextResolver.Context look = this;
+        private final LookView lookView = new LookView();
 
         @Override
         public Player owner() {
@@ -545,6 +574,26 @@ public final class RenderTicker {
         public Player viewer() {
             return this.viewer;
         }
+
+        @Override
+        public TagTextResolver.Context look() {
+            return this.look;
+        }
+
+        /** The player a disguise looks like, seen by the viewer of the outer context. */
+        private final class LookView implements TagTextResolver.Context {
+            private Player player;
+
+            @Override
+            public Player owner() {
+                return this.player;
+            }
+
+            @Override
+            public Player viewer() {
+                return Players.this.viewer;
+            }
+        }
     }
 
     /**
@@ -554,6 +603,8 @@ public final class RenderTicker {
      */
     static final class Source {
         private final UUID ownerId;
+        /** See {@link Subscription#lookName}. */
+        private final @Nullable String lookName;
         private final ConfigValues config;
         private final Object definition;
         private final List<Subscription> subscriptions = new ArrayList<>(1);
@@ -577,8 +628,9 @@ public final class RenderTicker {
         private final BoundText<TagTextResolver.Context>[] texts;
         private final BoundText<TagTextResolver.Context> @Nullable [] suffixes;
 
-        private Source(UUID ownerId, ConfigValues config, Object definition) {
+        private Source(UUID ownerId, @Nullable String lookName, ConfigValues config, Object definition) {
             this.ownerId = ownerId;
+            this.lookName = lookName;
             this.config = config;
             this.definition = definition;
             if (definition instanceof ModernTag modern) {

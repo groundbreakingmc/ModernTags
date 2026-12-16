@@ -112,7 +112,17 @@ public final class TagTextResolver {
         return key.startsWith("viewer:") || key.startsWith("rel:");
     }
 
+    /**
+     * Above a player disguise, owner and relational keys show the player the disguise looks like;
+     * see {@link Context#look()}. Elsewhere the look is the owner.
+     */
     private @NotNull ValueResolver<Context> bindText(@NotNull String key, boolean miniMessageVault) {
+        final var own = this.bindOwnText(key, miniMessageVault);
+        if (!key.startsWith("owner:") && !key.startsWith("rel:")) return own;
+        return (pair, value) -> own.resolve(pair.look(), value);
+    }
+
+    private @NotNull ValueResolver<Context> bindOwnText(@NotNull String key, boolean miniMessageVault) {
         return switch (key) {
             case "owner:name" -> (pair, value) -> value.text(pair.owner().getName());
             case "viewer:name" -> (pair, value) -> value.text(pair.viewer().getName());
@@ -283,6 +293,17 @@ public final class TagTextResolver {
          * @return the player observing the tag
          */
         @NotNull Player viewer();
+
+        /**
+         * Returns the context whose owner the look placeholders show. Above a player disguise,
+         * {@link #owner()} is the player wearing it, and the look is a context whose owner is the
+         * player it looks like while that player is online.
+         *
+         * @return this context, or the look's context
+         */
+        default @NotNull Context look() {
+            return this;
+        }
     }
 
     /**

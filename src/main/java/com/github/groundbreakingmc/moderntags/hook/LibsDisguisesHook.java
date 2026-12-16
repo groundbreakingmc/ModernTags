@@ -1,8 +1,11 @@
 package com.github.groundbreakingmc.moderntags.hook;
 
 import me.libraryaddict.disguise.DisguiseAPI;
+import me.libraryaddict.disguise.disguisetypes.PlayerDisguise;
+import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The questions ModernTags asks LibsDisguises. Create it only while LibsDisguises is enabled:
@@ -33,6 +36,28 @@ public final class LibsDisguisesHook {
      */
     public boolean seesSelfDisguise(@NotNull Player player) {
         return DisguiseAPI.isSelfDisguised(player);
+    }
+
+    /**
+     * Returns the player a disguise makes its wearer look like, or null when the viewer sees no
+     * player disguise on the owner.
+     *
+     * @param viewer the player who receives the owner's packets; the owner for the own disguise
+     * @param owner  the disguised player
+     * @return the disguise's name without colors
+     */
+    public @Nullable PlayerLook playerLook(@NotNull Player viewer, @NotNull Player owner) {
+        final var disguise = viewer == owner ? DisguiseAPI.getDisguise(owner) : DisguiseAPI.getDisguise(viewer, owner);
+        if (!(disguise instanceof PlayerDisguise player)) return null;
+        return new PlayerLook(ChatColor.stripColor(player.getName()));
+    }
+
+    /**
+     * The look of a player disguise.
+     *
+     * @param name the disguise's name without colors: the player whose look it shows
+     */
+    public record PlayerLook(@NotNull String name) {
     }
 
     /**

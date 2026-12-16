@@ -57,6 +57,10 @@ This setting only affects those values; tag templates always use GikyMessage. A 
 formatting ends with the placeholder, so the text after it keeps the template's color and
 style. Placeholder values are not parsed as GikyMessage segments or actions.
 
+Above a LibsDisguises player disguise (with `show-tags-above-disguises` and
+`fake-player-disguise-tags`), `owner:` and `rel:` placeholders show the player the disguise
+looks like while that player is online.
+
 ## Relational placeholders
 
 Some plugins have [relational placeholders](https://github.com/PlaceholderAPI/PlaceholderAPI/wiki/Placeholders#factions-relation-placeholders):

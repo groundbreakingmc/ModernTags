@@ -57,6 +57,10 @@ ModernTags разбирает legacy-цвета в значениях Placeholde
 Оформление значения заканчивается вместе с плейсхолдером, поэтому текст после него сохраняет цвет
 и стиль шаблона. Значения плейсхолдеров не разбираются как сегменты или действия GikyMessage.
 
+Над игровой маскировкой LibsDisguises (при `show-tags-above-disguises` и
+`fake-player-disguise-tags`) плейсхолдеры `owner:` и `rel:` показывают того, под кого маскировка,
+пока он в сети.
+
 ## Относительные плейсхолдеры
 
 У некоторых плагинов есть [относительные плейсхолдеры](https://github.com/PlaceholderAPI/PlaceholderAPI/wiki/Placeholders#factions-relation-placeholders):

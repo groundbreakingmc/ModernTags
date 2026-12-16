@@ -36,6 +36,17 @@ hide-tag-when-has-passenger: true
 # а маскировка его заменяет.
 show-tags-above-disguises: false
 
+# What a player disguised as another player shows above the disguise, when
+# show-tags-above-disguises is on: true - the tag of the player the disguise
+# looks like, with that player's values while they are online;
+# false - the own tag, as above a mob disguise.
+# ──
+# Что показывает игрок, замаскированный под другого игрока, при включённом
+# show-tags-above-disguises: true - тег того, под кого маскировка, со значениями
+# того игрока, пока он в сети; false - свой тег, как над
+# маскировкой под моба.
+fake-player-disguise-tags: true
+
 # Plugin tick rate in milliseconds.
 # ──
 # Интервал тика плагина в миллисекундах.
@@ -99,4 +110,4 @@ tags:
 # ──
 # Версия файла. Не меняйте её: файл старой версии при запуске получает новые
 # настройки с комментариями, а старый файл сохраняется как резервная копия.
-config-version: 1.0
+config-version: 1.1

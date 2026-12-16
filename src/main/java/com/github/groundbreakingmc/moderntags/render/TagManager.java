@@ -28,6 +28,7 @@ import net.kyori.adventure.text.Component;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
@@ -117,7 +118,7 @@ public final class TagManager {
      */
     public void track(@NotNull Channel viewer, int entityId, @NotNull UUID ownerId, @NotNull ConfigValues config) {
         this.removeStale(viewer, entityId, ownerId);
-        this.spawn(viewer, entityId, ownerId, false, config);
+        this.spawn(viewer, entityId, ownerId, false, null, config);
     }
 
     /**
@@ -180,7 +181,7 @@ public final class TagManager {
             this.trackSelfDisguise(viewer, entityId, ownerId, owner, config);
         } else if (this.disguises.seesDisguise(player, owner)) {
             this.removeStale(viewer, entityId, ownerId);
-            this.spawn(viewer, entityId, ownerId, true, config);
+            this.spawn(viewer, entityId, ownerId, true, this.disguises.playerLook(player, owner), config);
         }
     }
 
@@ -196,12 +197,20 @@ public final class TagManager {
             this.stopSubscription(self);
             self.hideTag(viewer);
         }
-        final var disguise = this.spawn(viewer, this.disguises.selfDisguiseId(), ownerId, true, config);
+        final var disguise = this.spawn(viewer, this.disguises.selfDisguiseId(), ownerId, true,
+                this.disguises.playerLook(owner, owner), config);
         ChannelState.of(viewer, this).selfDisguise = disguise;
     }
 
-    private TrackedPlayer spawn(Channel viewer, int entityId, UUID ownerId, boolean disguised, ConfigValues config) {
+    /**
+     * Records a spawn of a player or of a disguise.
+     *
+     * @param look the look of a player disguise, or null for players and other disguises
+     */
+    private TrackedPlayer spawn(Channel viewer, int entityId, UUID ownerId, boolean disguised,
+                                @Nullable LibsDisguisesHook.PlayerLook look, ConfigValues config) {
         final var target = this.getOrCreate(viewer, entityId, ownerId, disguised);
+        target.look = look;
         target.dead = false;
         target.invisible = false;
         target.sneaking = false;
@@ -513,29 +522,46 @@ public final class TagManager {
             // Packet-only copies may reuse a real player's UUID, but not their entity ID.
             target.pendingSelection = false;
             target.ownerState = null;
+            target.identity = null;
             this.stopSubscription(target);
             target.hideTag(channel);
             return;
         }
+        // A player disguise shows the tag selected for the player it looks like. While that player
+        // is offline, the tag is selected for the owner, as no conditions can be checked for them.
+        var shown = owner;
+        final var lookName = lookName(target, config);
+        if (lookName != null) {
+            final var lookalike = Bukkit.getPlayerExact(lookName);
+            if (lookalike != null) shown = lookalike;
+        }
         final var viewer = user == null || user.getUUID() == null ? null : Bukkit.getPlayer(user.getUUID());
         final var ownerChannel = owner == null ? null : (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(owner);
-        final var ownerUser = ownerChannel == null ? null : PacketEvents.getAPI().getProtocolManager().getUser(ownerChannel);
-        target.pendingSelection = viewer == null || ownerChannel == null || !ownerChannel.isActive()
-                || ownerUser == null || !target.ownerId.equals(ownerUser.getUUID());
+        final var shownChannel = shown == owner ? ownerChannel : (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(shown);
+        target.pendingSelection = viewer == null || !isConnected(ownerChannel, target.ownerId)
+                || !isConnected(shownChannel, shown.getUniqueId());
         if (target.pendingSelection) {
             this.scheduleRetry(channel);
             return;
         }
-        target.ownerState = ChannelState.of(ownerChannel, this);
+        target.identity = ChannelState.of(ownerChannel, this);
+        target.ownerState = shown == owner ? target.identity : ChannelState.of(shownChannel, this);
         final var viewerState = ChannelState.get(channel);
         target.seenViewer = viewerState == null ? null : viewerState.viewerSnapshot;
         target.seenOwner = target.ownerState.ownerSnapshot;
         TagEntry entry = null;
         if (this.canRender(channel, target, config)
                 && (viewer != owner || viewer.hasPermission("moderntags.see.own"))) {
-            entry = config.selector().select(owner, viewer, user.getClientVersion());
+            entry = config.selector().select(shown, viewer, user.getClientVersion());
         }
         this.applySelection(channel, entityId, target, entry, viewer.getUniqueId(), user.getClientVersion(), config);
+    }
+
+    /** Whether the player's connection is open and already known to PacketEvents as theirs. */
+    private static boolean isConnected(@Nullable Channel channel, UUID playerId) {
+        if (channel == null || !channel.isActive()) return false;
+        final var user = PacketEvents.getAPI().getProtocolManager().getUser(channel);
+        return user != null && playerId.equals(user.getUUID());
     }
 
     /**
@@ -567,12 +593,20 @@ public final class TagManager {
             return;
         }
         final Object definition = modern ? entry.modern() : entry.legacy();
+        final var lookName = lookName(target, config);
         final var current = target.subscription;
-        if (current != null && current.config == config && current.definition == definition) return;
+        if (current != null && current.config == config && current.definition == definition
+                && Objects.equals(current.lookName, lookName)) return;
         this.stopSubscription(target);
-        target.subscription = new RenderTicker.Subscription(ChannelState.of(channel, this), target.ownerState,
-                entityId, target.ownerId, viewerId, config, definition);
+        // The owner's connection keeps the source, also for a tag that shows another player.
+        target.subscription = new RenderTicker.Subscription(ChannelState.of(channel, this), target.identity,
+                entityId, target.ownerId, lookName, viewerId, config, definition);
         this.ticker.subscribe(target.subscription);
+    }
+
+    /** The name of the player whose tag a player disguise shows, or null when the owner's own is shown. */
+    private static @Nullable String lookName(TrackedPlayer target, ConfigValues config) {
+        return target.look != null && config.fakePlayerDisguiseTags() ? target.look.name() : null;
     }
 
     /** Schedules one retry of pending selections, replacing per-tick polling. */
@@ -638,8 +672,9 @@ public final class TagManager {
             target.display.update(channel, frame, text, opacity);
             return true;
         }
-        final var owner = Bukkit.getPlayer(subscription.ownerId);
-        final var identity = target.ownerState;
+        // The tag stands on the owner's entity even when it shows another player's tag.
+        final var owner = Bukkit.getPlayer(target.ownerId);
+        final var identity = target.identity;
         if (owner == null || identity == null) return false;
         // A disguise shows no name of this player, so there is nothing to hide.
         if (!target.disguised) {
@@ -699,7 +734,7 @@ public final class TagManager {
         final var state = ChannelState.get(viewer);
         if (state == null) return !target.invisible;
         // While the player sees their own disguise, their own tag is above it instead.
-        if (state.selfDisguise != null && !target.disguised && target.ownerState == state) return false;
+        if (state.selfDisguise != null && !target.disguised && target.identity == state) return false;
         if (state.spectatorSelf != null) return !target.ownerId.equals(state.spectatorSelf);
         return !target.invisible && (state.spectators == null || !state.spectators.contains(target.ownerId));
     }
@@ -779,7 +814,14 @@ public final class TagManager {
         private ClientTeams.Team team;
         private RenderTicker.Subscription subscription;
         private boolean pendingSelection = true;
-        /** Owner connection state, resolved by the last trigger-time selection. */
+        /** The look of a player disguise, or null for players and other disguises. */
+        private LibsDisguisesHook.PlayerLook look;
+        /** Connection state of the owner, whose entity carries the tag and whose tag entity it uses. */
+        private ChannelState identity;
+        /**
+         * Connection state of the player whose tag is shown, resolved by the last trigger-time
+         * selection: the owner, or the player a player disguise looks like.
+         */
         private ChannelState ownerState;
         /** Snapshots the current selection was reconciled with; a different published one means reselect. */
         private ChannelState.OwnerSnapshot seenOwner;
