@@ -376,6 +376,28 @@ public final class TagManager {
     }
 
     /**
+     * Gives profiles added to the recipient's tab list a team each, in its EventLoop.
+     *
+     * @param profileIds  the added profiles
+     * @param playerNames their names, in the same order; only names the team handler treats as
+     *                    players
+     */
+    public void list(@NotNull Channel viewer, @NotNull UUID @NotNull [] profileIds, @NotNull String @NotNull [] playerNames) {
+        final var teams = ChannelState.of(viewer, this).teams;
+        for (int i = 0; i < profileIds.length; i++) teams.list(profileIds[i], playerNames[i]);
+    }
+
+    /**
+     * Removes the teams of profiles removed from the recipient's tab list, in its EventLoop.
+     * A team that a tag still uses stays until the tag ends.
+     */
+    public void unlist(@NotNull Channel viewer, @NotNull Collection<UUID> profileIds) {
+        final var state = ChannelState.get(viewer);
+        if (state == null) return;
+        for (final var profileId : profileIds) state.teams.unlist(profileId);
+    }
+
+    /**
      * Reconciles published conditions and applies new frames in one viewer-EventLoop pass.
      * No conditions or text providers run here; the ticker publishes their immutable results.
      */

@@ -20,20 +20,22 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * The scoreboard teams of player entries on one viewer's client. Viewer EventLoop only.
  *
  * <p>The client keeps one team per entry, and a foreign team that a player joins would take the
  * player out of ours and bring the vanilla name back. Player entries of foreign ("source") teams
- * therefore never reach the client; this class records them and gives every tagged player a team
+ * therefore never reach the client; this class records them and gives every listed player a team
  * of ours instead. Our team copies the player's source team, so names, tab list prefixes and
  * colors look as the server meant them, and changes only what a tag needs: the name visibility,
  * and the text and color of a legacy tag.
  *
  * <p>The client sorts the tab list by the name of each player's team, so our team is named after
- * the source team (see {@link #teamName}). A player without a tag has no team of ours; the client
- * has them in their source team, and membership changes of such players are sent here.
+ * the source team (see {@link #teamName}). A player who is neither listed nor tagged, such as an
+ * NPC removed from the tab list, has no team of ours; the client has them in their source team,
+ * and membership changes of such players are sent here.
  */
 final class ClientTeams {
 
@@ -50,6 +52,8 @@ final class ClientTeams {
     private final Map<String, String> membership = new HashMap<>();
     /** Our team of each player entry. */
     private final Map<String, Team> teams = new HashMap<>();
+    /** Names of the listed profiles, by profile ID. */
+    private final Map<UUID, String> listed = new HashMap<>();
     /** Source of unique name endings for clients before 1.18. */
     private int nextId;
 
@@ -57,8 +61,30 @@ final class ClientTeams {
         this.viewer = viewer;
     }
 
+    /** Gives a profile added to the tab list a team of ours. */
+    void list(@NotNull UUID profileId, @NotNull String playerName) {
+        final var previous = this.listed.put(profileId, playerName);
+        if (playerName.equals(previous)) return;
+        if (previous != null) this.unlisted(previous);
+        final var team = this.team(playerName);
+        team.listed++;
+    }
+
+    /** Removes the team of a profile removed from the tab list, unless a tag still uses it. */
+    void unlist(@NotNull UUID profileId) {
+        final var playerName = this.listed.remove(profileId);
+        if (playerName != null) this.unlisted(playerName);
+    }
+
+    private void unlisted(String playerName) {
+        final var team = this.teams.get(playerName);
+        if (team == null) return;
+        team.listed--;
+        if (team.listed == 0 && team.held == 0) this.destroy(team);
+    }
+
     /**
-     * Returns the player's team for a tag, creating it on first use.
+     * Returns the player's team for a tag, creating it when the player is not listed.
      * Call {@link #release} when the tag no longer needs it.
      */
     @NotNull Team hold(@NotNull String playerName) {
@@ -67,9 +93,21 @@ final class ClientTeams {
         return team;
     }
 
-    /** Gives back one {@link #hold}. The last one removes the team. */
+    /**
+     * Gives back one {@link #hold}. The last one returns the team to its source's look, or
+     * removes it when the player is not listed.
+     */
     void release(@NotNull Team team) {
-        if (--team.held == 0) this.destroy(team);
+        if (--team.held > 0) return;
+        team.removeScore();
+        if (team.listed == 0) {
+            this.destroy(team);
+            return;
+        }
+        team.prefix = null;
+        team.suffix = null;
+        team.definition = null;
+        team.apply();
     }
 
     /**
@@ -128,6 +166,7 @@ final class ClientTeams {
     /** Removes our teams and returns their players to their source teams. */
     void clear() {
         for (final var team : new ArrayList<>(this.teams.values())) this.destroy(team);
+        this.listed.clear();
     }
 
     private Team team(String playerName) {
@@ -187,6 +226,8 @@ final class ClientTeams {
         private @Nullable String source;
         /** The info last written to the client. */
         private ScoreBoardTeamInfo sent;
+        /** Listed profiles with this name; a disguise may list a second one. */
+        private int listed;
         /** Tags that use this team: a player's own and a disguise that shows the same name. */
         private int held;
 
@@ -268,6 +309,7 @@ final class ClientTeams {
 
         private ScoreBoardTeamInfo info() {
             final var source = this.source == null ? null : ClientTeams.this.sources.get(this.source);
+            if (this.held == 0) return source == null ? NO_TEAM : source;
             if (source == null && this.prefix == null && this.suffix == null) {
                 return new ScoreBoardTeamInfo(Component.empty(), Component.empty(), Component.empty(),
                         this.visibility(), CollisionRule.ALWAYS, this.color(null), OptionData.NONE);

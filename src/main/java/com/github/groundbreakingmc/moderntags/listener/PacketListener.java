@@ -11,6 +11,7 @@ import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.Destr
 import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.SpawnEntityHandler;
 import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.SetPassengersHandler;
 import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.SelfInvisibilityHandler;
+import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.PlayerInfoRemoveHandler;
 import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.PlayerInfoUpdateHandler;
 import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.UpdateTeamHandler;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
@@ -37,6 +38,7 @@ public final class PacketListener extends PacketListenerAbstract {
     private final SelfInvisibilityHandler selfInvisibility;
     private final SetPassengersHandler passengers;
     private final PlayerInfoUpdateHandler playerInfoUpdate;
+    private final PlayerInfoRemoveHandler playerInfoRemove;
     private final UpdateTeamHandler team;
 
     /**
@@ -60,6 +62,7 @@ public final class PacketListener extends PacketListenerAbstract {
         this.selfInvisibility = new SelfInvisibilityHandler(tags);
         this.passengers = new SetPassengersHandler(tags);
         this.playerInfoUpdate = new PlayerInfoUpdateHandler(tags);
+        this.playerInfoRemove = new PlayerInfoRemoveHandler(tags);
         this.team = new UpdateTeamHandler(tags);
     }
 
@@ -100,6 +103,7 @@ public final class PacketListener extends PacketListenerAbstract {
             case ENTITY_EFFECT, REMOVE_ENTITY_EFFECT -> this.selfInvisibility.handle(event, this.plugin.configValues());
             case SET_PASSENGERS -> this.passengers.handle(event, this.plugin.configValues());
             case PLAYER_INFO_UPDATE -> this.playerInfoUpdate.handle(event, this.plugin.configValues());
+            case PLAYER_INFO_REMOVE -> this.playerInfoRemove.handle(event);
             case TEAMS -> this.team.handle(event);
         }
     }
