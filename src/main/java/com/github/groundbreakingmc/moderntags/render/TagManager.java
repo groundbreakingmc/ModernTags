@@ -24,14 +24,20 @@ import org.jetbrains.annotations.Nullable;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.Component;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.UUID;
 import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 
 public final class TagManager {
+
+    private static final int CLOSE_TIMEOUT_SECONDS = 3;
 
     private final ModernTags plugin;
     private final RenderTicker ticker;
@@ -62,20 +68,42 @@ public final class TagManager {
     }
 
     /**
-     * Stops preparation and schedules cleanup on the EventLoop of every online connection.
-     * The sweep also covers connections the ticker never watched, such as an owner nobody
-     * has tracked yet. Cleanup is asynchronous; this method does not wait for EventLoops.
+     * Stops preparation, cleans every online connection up in its EventLoop and waits for that,
+     * at most {@link #CLOSE_TIMEOUT_SECONDS} seconds. The sweep also covers connections the
+     * ticker never watched, such as an owner nobody has tracked yet.
+     *
+     * <p>The wait matters when the plugin is unloaded on a running server: its class loader may
+     * be closed right after, and a copy loaded in its place uses the same channel attribute.
      */
     public void close() {
         this.ticker.close();
+        final var cleanups = new ArrayList<Future<?>>();
         for (final var player : Bukkit.getOnlinePlayers()) {
             final var channel = (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(player);
             if (channel == null) continue;
             try {
-                channel.eventLoop().execute(() -> this.clear(channel));
+                cleanups.add(channel.eventLoop().submit(() -> this.clear(channel)));
             } catch (RejectedExecutionException ignored) {
                 // A closed connection has no client resources to remove.
             }
+        }
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(CLOSE_TIMEOUT_SECONDS);
+        int late = 0;
+        for (final var cleanup : cleanups) {
+            try {
+                cleanup.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (TimeoutException timeout) {
+                late++;
+            } catch (ExecutionException failure) {
+                this.plugin.getLogger().log(Level.WARNING, "Failed to remove tags of a player", failure.getCause());
+            }
+        }
+        if (late != 0) {
+            this.plugin.getLogger().warning("Tags of " + late + " players were not removed within "
+                    + CLOSE_TIMEOUT_SECONDS + " seconds; they disappear when those players reconnect.");
         }
     }
 
@@ -219,15 +247,19 @@ public final class TagManager {
     public void clear(@NotNull Channel viewer) {
         final var state = ChannelState.get(viewer);
         if (state == null) return;
-        for (final var target : state.targets.values()) {
-            this.stopSubscription(target);
-            target.destroyDisplay(viewer);
+        try {
+            for (final var target : state.targets.values()) {
+                this.stopSubscription(target);
+                target.destroyDisplay(viewer);
+            }
+            state.targets.clear();
+            state.teams.clear();
+            if (state.belowName != null) LegacyRenderer.destroyBelowName(viewer);
+        } finally {
+            // Whatever failed, the removals written so far must reach the client.
+            ChannelState.discard(viewer);
+            viewer.flush();
         }
-        state.targets.clear();
-        state.teams.clear();
-        if (state.belowName != null) LegacyRenderer.destroyBelowName(viewer);
-        ChannelState.discard(viewer);
-        viewer.flush();
     }
 
     private void ensureBelowName(Channel viewer, ConfigValues config) {

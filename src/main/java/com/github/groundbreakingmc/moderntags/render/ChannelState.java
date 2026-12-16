@@ -32,8 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Netty attribute names are shared by all class loaders. The value must therefore be
  * removed during shutdown cleanup with {@link #discard} to release the plugin's class
- * loader. Cleanup is asynchronous and does not provide a barrier for plugin replacement.
- * Configuration reload keeps the same class loader and state.
+ * loader. Shutdown waits for that cleanup, so a copy of the plugin loaded in its place never
+ * finds a value of the old class loader. Configuration reload keeps the same class loader and state.
  */
 final class ChannelState {
 
