@@ -13,10 +13,12 @@ import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import com.github.groundbreakingmc.moderntags.render.ModernRenderer.CompiledFrame;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.ScoreBoardTeamInfo;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.TeamMode;
 import io.netty.channel.Channel;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.jetbrains.annotations.NotNull;
@@ -114,7 +116,42 @@ public final class TagManager {
      * replaces the entry for that entity ID.
      */
     public void track(@NotNull Channel viewer, int entityId, @NotNull UUID ownerId, @NotNull ConfigValues config) {
+        this.removeStale(viewer, entityId, ownerId);
         this.spawn(viewer, entityId, ownerId, false, config);
+    }
+
+    /**
+     * Removes what the viewer's client still keeps of the player under another entity ID, before
+     * the spawn being handled is written. A player is one entity on a client. When the removal of
+     * their old entity never passes the listeners, for example because another plugin cancelled
+     * it, the client keeps that entity and refuses their next spawn as a duplicate UUID: after a
+     * rejoin the player stays invisible until the viewer reconnects, and the tag waits where the
+     * new entity should have been.
+     */
+    private void removeStale(Channel viewer, int entityId, UUID ownerId) {
+        final var state = ChannelState.get(viewer);
+        if (state == null || state.targets.isEmpty()) return;
+        // A viewer's own entity is never spawned to them: a spawn with their UUID is a copy.
+        final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
+        if (user == null || ownerId.equals(user.getUUID())) return;
+        IntArrayList stale = null;
+        final var iterator = Int2ObjectMaps.fastIterator(state.targets);
+        while (iterator.hasNext()) {
+            final var entry = iterator.next();
+            if (entry.getIntKey() == entityId || !entry.getValue().ownerId.equals(ownerId)) continue;
+            if (stale == null) stale = new IntArrayList(1);
+            stale.add(entry.getIntKey());
+        }
+        if (stale == null) return;
+        final var removed = new IntArrayList(stale.size() * 2);
+        for (int i = 0; i < stale.size(); i++) {
+            final int staleId = stale.getInt(i);
+            final var display = this.untrack(viewer, staleId);
+            removed.add(staleId);
+            if (display != null) removed.add(display.entityId());
+        }
+        PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer,
+                new WrapperPlayServerDestroyEntities(removed.toIntArray()));
     }
 
     /**
@@ -142,6 +179,7 @@ public final class TagManager {
         if (player == owner) {
             this.trackSelfDisguise(viewer, entityId, ownerId, owner, config);
         } else if (this.disguises.seesDisguise(player, owner)) {
+            this.removeStale(viewer, entityId, ownerId);
             this.spawn(viewer, entityId, ownerId, true, config);
         }
     }
