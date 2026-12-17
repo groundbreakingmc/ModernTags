@@ -54,7 +54,7 @@ More on colors, several lines and brackets: [Text and placeholders](wiki/text-an
 - **One jar for every platform.** Works on Spigot, Paper and its forks. No separate builds needed.
 - **Updates itself.** The plugin checks for new versions on startup and can download an update on its own. It's installed the next time the server restarts.
 - **Your own tag.** With `moderntags.see.own`, a player can see their own tag, for example in third-person view.
-- **LibsDisguises.** With `show-tags-above-disguises`, the tag stays above a disguised player, whatever the disguise. A player who sees their own tag sees it above their own disguise too. A disguise as another player shows that player's tag and values.
+- **LibsDisguises.** With `show-tags-above-disguises`, the tag stays above a disguised player, whatever the disguise. A player who sees their own tag sees it above their own disguise too. A disguise as another player shows that player's tag and values, also while they are offline (prefix and suffix from LuckPerms); the placeholders you choose, such as health, show the wearer.
 
 ## Simple configuration
 
@@ -69,6 +69,8 @@ vault-mm-formatting: false
 hide-tag-when-has-passenger: true
 show-tags-above-disguises: false
 fake-player-disguise-tags: true
+disguise-wearer-placeholders:
+  - owner:health
 tick-rate: 50
 conditions-recheck-rate: 20
 sync-animation-on-each-target: true
@@ -191,6 +193,7 @@ The modern tag has 18 settings, including size, position, background and opacity
 - `hide-tag-when-has-passenger` — hide the tag while someone rides the player
 - `show-tags-above-disguises` — show tags above players disguised with LibsDisguises (clients 1.19.4+)
 - `fake-player-disguise-tags` — a disguise as another player shows that player's tag rather than the own one
+- `disguise-wearer-placeholders` — placeholders that show the player in such a disguise rather than the one it looks like
 - `tick-rate` — tag update interval in milliseconds
 - `conditions-recheck-rate` — how often to recheck conditions
 - `sync-animation-on-each-target` — a separate animation clock for each player

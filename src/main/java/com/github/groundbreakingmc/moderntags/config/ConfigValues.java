@@ -58,7 +58,7 @@ public record ConfigValues(
 ) {
 
     /** The {@code config-version} of the shipped config.yml; raise it when the file gets new keys. */
-    private static final double CONFIG_VERSION = 1.1;
+    private static final double CONFIG_VERSION = 1.2;
 
     /** Copies prepared frame lists, preserving definition identity and preventing external mutation. */
     public ConfigValues {
@@ -95,7 +95,24 @@ public record ConfigValues(
         } catch (Exception ex) {
             throw new RuntimeException("[ModernTags] Failed to load config.yml from \"" + pluginFolder + "\"", ex);
         }
-        return new Loader(pluginFolder, textResolver, logger, root.findBool("vault-mm-formatting")).load(root);
+        return new Loader(pluginFolder, textResolver, logger, root.findBool("vault-mm-formatting"),
+                wearerPlaceholders(root)).load(root);
+    }
+
+    /**
+     * Reads the placeholders that show the wearer of a player disguise: owner and relational keys,
+     * written as in tags.
+     */
+    private static Set<String> wearerPlaceholders(Config root) {
+        final var keys = root.strListOr("disguise-wearer-placeholders", List.of("owner:health"));
+        for (final var key : keys) {
+            if (!key.startsWith("owner:") && !key.startsWith("rel:")) {
+                throw new IllegalArgumentException("disguise-wearer-placeholders: '" + key
+                        + "' is not an owner or relational placeholder; write it as in a tag, without braces,"
+                        + " such as owner:health");
+            }
+        }
+        return Set.copyOf(keys);
     }
 
     /** Returns this snapshot's immutable groups in selection order. */
@@ -111,7 +128,7 @@ public record ConfigValues(
     }
 
     private record Loader(File pluginFolder, TagTextResolver textResolver, Logger logger,
-                          boolean useMinimessageColorizer) {
+                          boolean useMinimessageColorizer, Set<String> wearerPlaceholders) {
 
         private ConfigValues load(Config root) {
             final boolean checkForUpdates = root.boolOr("updates.check", true);
@@ -245,7 +262,8 @@ public record ConfigValues(
         }
 
         private ModernTag.Frame parseModernFrame(Config node, String context) {
-            final var text = this.textResolver.compile(node.findStr("text"), this.useMinimessageColorizer);
+            final var text = this.textResolver.compile(node.findStr("text"), this.useMinimessageColorizer,
+                    this.wearerPlaceholders);
             final String alignment = node.strOr("alignment", "CENTER").strip().toUpperCase(Locale.ROOT);
             byte flags = switch (alignment) {
                 case "CENTER" -> 0;
@@ -302,9 +320,11 @@ public record ConfigValues(
                 final String frameContext = context + ".frames[" + i + "]";
                 try {
                     final var frame = sections.get(i);
-                    frames.add(new LegacyTag.Frame(this.textResolver.compile(frame.findStr("prefix"), this.useMinimessageColorizer),
+                    frames.add(new LegacyTag.Frame(this.textResolver.compile(frame.findStr("prefix"),
+                            this.useMinimessageColorizer, this.wearerPlaceholders),
                             readColor(frame.findStr("name-color"), frameContext + ".name-color"),
-                            this.textResolver.compile(frame.findStr("suffix"), this.useMinimessageColorizer)));
+                            this.textResolver.compile(frame.findStr("suffix"), this.useMinimessageColorizer,
+                                    this.wearerPlaceholders)));
                 } catch (RuntimeException exception) {
                     throw new IllegalArgumentException("[ModernTags] Invalid legacy frame at " + frameContext, exception);
                 }

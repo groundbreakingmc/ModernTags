@@ -38,14 +38,33 @@ show-tags-above-disguises: false
 
 # What a player disguised as another player shows above the disguise, when
 # show-tags-above-disguises is on: true - the tag of the player the disguise
-# looks like, with that player's values while they are online;
+# looks like, with that player's values (see disguise-wearer-placeholders);
 # false - the own tag, as above a mob disguise.
 # ──
 # Что показывает игрок, замаскированный под другого игрока, при включённом
 # show-tags-above-disguises: true - тег того, под кого маскировка, со значениями
-# того игрока, пока он в сети; false - свой тег, как над
+# того игрока (см. disguise-wearer-placeholders); false - свой тег, как над
 # маскировкой под моба.
 fake-player-disguise-tags: true
+
+# Placeholders that show the player wearing a player disguise rather than the
+# player it looks like, when fake-player-disguise-tags is on. Write them as in
+# tags, without braces; only owner: and rel: placeholders depend on the disguise.
+# While the player the disguise looks like is offline, the tag is the one chosen
+# for the wearer, as conditions cannot be checked for an offline player. Its
+# owner:name and owner:display_name show the disguise's name, owner:prefix and
+# owner:suffix come from LuckPerms, and other placeholders not listed here stay
+# empty.
+# ──
+# Плейсхолдеры, которые показывают игрока в маскировке, а не того, под кого
+# она, при включённом fake-player-disguise-tags. Пишутся как в тегах, без
+# фигурных скобок; от маскировки зависят только плейсхолдеры owner: и rel:.
+# Пока того, под кого маскировка, нет в сети, тег выбирается для игрока в
+# маскировке: для игрока не в сети условия не проверить. owner:name и
+# owner:display_name показывают ник маскировки, owner:prefix и owner:suffix
+# берутся из LuckPerms, остальные плейсхолдеры не из списка остаются пустыми.
+disguise-wearer-placeholders:
+  - owner:health
 
 # Plugin tick rate in milliseconds.
 # ──
@@ -110,4 +129,4 @@ tags:
 # ──
 # Версия файла. Не меняйте её: файл старой версии при запуске получает новые
 # настройки с комментариями, а старый файл сохраняется как резервная копия.
-config-version: 1.1
+config-version: 1.2

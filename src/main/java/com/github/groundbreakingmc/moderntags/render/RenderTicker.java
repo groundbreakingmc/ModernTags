@@ -5,6 +5,7 @@ import com.github.groundbreakingmc.moderntags.ModernTags;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
 import com.github.groundbreakingmc.moderntags.config.model.LegacyTag;
 import com.github.groundbreakingmc.moderntags.config.model.ModernTag;
+import com.github.groundbreakingmc.moderntags.text.OfflineLook;
 import com.github.groundbreakingmc.moderntags.text.TagTextResolver;
 import com.github.retrooper.packetevents.PacketEvents;
 import net.kyori.adventure.text.Component;
@@ -346,6 +347,7 @@ public final class RenderTicker {
             this.players.owner = null;
             this.players.viewer = null;
             this.players.look = this.players;
+            this.players.offlineLook = null;
             this.players.lookView.player = null;
         }
     }
@@ -382,7 +384,7 @@ public final class RenderTicker {
         final var owner = Bukkit.getPlayer(source.ownerId);
         if (owner == null) return;
         this.players.owner = owner;
-        if (source.lookName != null) this.pointAtLook(source);
+        boolean complete = source.lookName == null || this.pointAtLook(source);
         if (due) {
             this.players.viewer = owner;
             // The frame a source held before it went idle is still its previous one here, so an
@@ -390,14 +392,13 @@ public final class RenderTicker {
             source.commonFrame = this.prepareCommonFrame(source, index,
                     textTemplate, suffixTemplate, legacy, config);
         }
-        boolean complete = true;
         if (!viewerDependent) {
             for (int i = 0; i < source.subscriptions.size(); i++) {
                 this.publish(source.subscriptions.get(i), source.commonFrame);
             }
         } else if (!due) {
-            complete = this.prepareForViewer(added, source.commonFrame,
-                    textTemplate, suffixTemplate, legacy, scoreDependent, config);
+            if (!this.prepareForViewer(added, source.commonFrame,
+                    textTemplate, suffixTemplate, legacy, scoreDependent, config)) complete = false;
         } else {
             for (int i = 0; i < source.subscriptions.size(); i++) {
                 if (!this.prepareForViewer(source.subscriptions.get(i), source.commonFrame,
@@ -411,14 +412,24 @@ public final class RenderTicker {
     }
 
     /**
-     * Points the context at the player the source's disguise looks like while they are online;
-     * otherwise the wearer's own values are shown.
+     * Points the context at the player the source's disguise looks like: their own context while
+     * they are online, what LuckPerms keeps of them while they are offline.
+     *
+     * @return false while LuckPerms still loads an offline player, so that the render is repeated
      */
-    private void pointAtLook(Source source) {
+    private boolean pointAtLook(Source source) {
         final var look = Bukkit.getPlayerExact(source.lookName);
-        if (look == null) return;
-        this.players.lookView.player = look;
-        this.players.look = this.players.lookView;
+        if (look != null) {
+            this.players.lookView.player = look;
+            this.players.look = this.players.lookView;
+            return true;
+        }
+        if (source.offlineLook == null) {
+            source.offlineLook = this.plugin.tagTextResolver().offlineLook(source.lookName);
+        }
+        this.players.look = null;
+        this.players.offlineLook = source.offlineLook;
+        return source.offlineLook.update();
     }
 
     /**
@@ -521,7 +532,7 @@ public final class RenderTicker {
         final UUID ownerId;
         /**
          * The name of the player a player disguise shows the tag of, whose values its placeholders
-         * show; null for the owner's own tag. Sources differ by it.
+         * show apart from the wearer's ones; null for the owner's own tag. Sources differ by it.
          */
         final @Nullable String lookName;
         final UUID viewerId;
@@ -561,8 +572,9 @@ public final class RenderTicker {
     private static final class Players implements TagTextResolver.Context {
         private Player owner;
         private Player viewer;
-        /** This context, or {@link #lookView} above a disguise whose player is online. */
+        /** This context, {@link #lookView} above a disguise whose player is online, null while offline. */
         private TagTextResolver.Context look = this;
+        private OfflineLook offlineLook;
         private final LookView lookView = new LookView();
 
         @Override
@@ -578,6 +590,11 @@ public final class RenderTicker {
         @Override
         public TagTextResolver.Context look() {
             return this.look;
+        }
+
+        @Override
+        public OfflineLook offlineLook() {
+            return this.offlineLook;
         }
 
         /** The player a disguise looks like, seen by the viewer of the outer context. */
@@ -605,6 +622,8 @@ public final class RenderTicker {
         private final UUID ownerId;
         /** See {@link Subscription#lookName}. */
         private final @Nullable String lookName;
+        /** What is shown of that player while they are offline, made when first needed. */
+        private OfflineLook offlineLook;
         private final ConfigValues config;
         private final Object definition;
         private final List<Subscription> subscriptions = new ArrayList<>(1);

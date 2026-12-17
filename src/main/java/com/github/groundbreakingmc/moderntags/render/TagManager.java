@@ -552,7 +552,8 @@ public final class TagManager {
             return;
         }
         // A player disguise shows the tag selected for the player it looks like. While that player
-        // is offline, the tag is selected for the owner, as no conditions can be checked for them.
+        // is offline, the tag is selected for the owner, as no conditions can be checked for them;
+        // either way its placeholders show that player apart from the wearer's ones.
         var shown = owner;
         final var lookName = lookName(target, config);
         if (lookName != null) {

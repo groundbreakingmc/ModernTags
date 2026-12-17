@@ -59,7 +59,10 @@ style. Placeholder values are not parsed as GikyMessage segments or actions.
 
 Above a LibsDisguises player disguise (with `show-tags-above-disguises` and
 `fake-player-disguise-tags`), `owner:` and `rel:` placeholders show the player the disguise
-looks like while that player is online.
+looks like. The ones listed in `disguise-wearer-placeholders` show the player wearing it
+instead; by default that is `owner:health`. While the player the disguise looks like is
+offline, `owner:name` and `owner:display_name` show the disguise's name, `owner:prefix` and
+`owner:suffix` come from LuckPerms, and the other placeholders that show that player stay empty.
 
 ## Relational placeholders
 

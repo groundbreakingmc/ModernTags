@@ -58,8 +58,11 @@ ModernTags разбирает legacy-цвета в значениях Placeholde
 и стиль шаблона. Значения плейсхолдеров не разбираются как сегменты или действия GikyMessage.
 
 Над игровой маскировкой LibsDisguises (при `show-tags-above-disguises` и
-`fake-player-disguise-tags`) плейсхолдеры `owner:` и `rel:` показывают того, под кого маскировка,
-пока он в сети.
+`fake-player-disguise-tags`) плейсхолдеры `owner:` и `rel:` показывают того, под кого маскировка.
+Перечисленные в `disguise-wearer-placeholders` показывают игрока в маскировке; по умолчанию это
+`owner:health`. Пока того, под кого маскировка, нет в сети, `owner:name` и `owner:display_name`
+показывают ник маскировки, `owner:prefix` и `owner:suffix` берутся из LuckPerms, а остальные
+плейсхолдеры того игрока остаются пустыми.
 
 ## Относительные плейсхолдеры
 

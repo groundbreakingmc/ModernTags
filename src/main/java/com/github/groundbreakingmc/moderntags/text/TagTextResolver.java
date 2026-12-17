@@ -16,6 +16,7 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.ToIntBiFunction;
@@ -62,8 +63,17 @@ public final class TagTextResolver {
         this.supportsPapi = supportsPapi;
     }
 
-    /** Binds each key and its Vault formatting mode to the configuration that compiled the template. */
-    public @NotNull Template compile(@NotNull String pattern, boolean miniMessageVault) {
+    /**
+     * Binds each key, its Vault formatting mode and whose value it shows above a player disguise
+     * to the configuration that compiled the template.
+     *
+     * @param pattern          the tag text
+     * @param miniMessageVault whether Vault prefixes and suffixes are MiniMessage
+     * @param wearerKeys       the owner and relational keys that show the wearer of a player
+     *                         disguise rather than the player it looks like
+     * @return the compiled template
+     */
+    public @NotNull Template compile(@NotNull String pattern, boolean miniMessageVault, @NotNull Set<String> wearerKeys) {
         final boolean[] viewerDependent = {false};
         // Owner-only templates are bound per tag source, which bypasses this per-thread result.
         // Viewer-dependent ones keep it: consecutive viewers of one owner often resolve equal values.
@@ -71,9 +81,20 @@ public final class TagTextResolver {
             if (dependsOnViewer(key)) {
                 viewerDependent[0] = true;
             }
-            return this.bindText(key, miniMessageVault);
+            return this.bindText(key, miniMessageVault, wearerKeys);
         });
         return new Template(compiled, viewerDependent[0]);
+    }
+
+    /**
+     * Creates what a tag shows of the player a player disguise looks like while that player is
+     * offline; see {@link OfflineLook}.
+     *
+     * @param name the disguise's name
+     * @return a look that asks LuckPerms for that player on its first update
+     */
+    public @NotNull OfflineLook offlineLook(@NotNull String name) {
+        return new OfflineLook(name, this.luckPerms, this.logger);
     }
 
     public @NotNull Component resolve(@NotNull Context players, @NotNull Template template) {
@@ -113,13 +134,43 @@ public final class TagTextResolver {
     }
 
     /**
-     * Above a player disguise, owner and relational keys show the player the disguise looks like;
-     * see {@link Context#look()}. Elsewhere the look is the owner.
+     * Above a player disguise, owner and relational keys show the player the disguise looks like,
+     * apart from the wearer's keys; see {@link Context#look()}. Elsewhere the look is the owner.
      */
-    private @NotNull ValueResolver<Context> bindText(@NotNull String key, boolean miniMessageVault) {
+    private @NotNull ValueResolver<Context> bindText(@NotNull String key, boolean miniMessageVault,
+                                                     @NotNull Set<String> wearerKeys) {
         final var own = this.bindOwnText(key, miniMessageVault);
-        if (!key.startsWith("owner:") && !key.startsWith("rel:")) return own;
-        return (pair, value) -> own.resolve(pair.look(), value);
+        if (!key.startsWith("owner:") && !key.startsWith("rel:") || wearerKeys.contains(key)) return own;
+        final var offline = this.bindOffline(key, miniMessageVault);
+        return (pair, value) -> {
+            final var look = pair.look();
+            if (look != null) own.resolve(look, value);
+            else offline.resolve(pair, value);
+        };
+    }
+
+    /**
+     * Binds a key for the player a disguise looks like while that player is offline: the name is
+     * the disguise's, the prefix and suffix are LuckPerms', every other value is empty.
+     */
+    private @NotNull ValueResolver<Context> bindOffline(@NotNull String key, boolean miniMessageVault) {
+        return switch (key) {
+            case "owner:name", "owner:display_name" -> (pair, value) -> value.text(pair.offlineLook().name());
+            case "owner:prefix" -> this.bindOfflineVault(true, miniMessageVault);
+            case "owner:suffix" -> this.bindOfflineVault(false, miniMessageVault);
+            default -> (pair, value) -> value.text("");
+        };
+    }
+
+    private @NotNull ValueResolver<Context> bindOfflineVault(boolean prefix, boolean miniMessageVault) {
+        // As for an online player: without Vault chat the placeholder stays literal.
+        if (this.chat == null) return (pair, value) -> { };
+        final var parser = miniMessageVault ? MINI_MESSAGE_VAULT : LEGACY_COLORS;
+        return (pair, value) -> {
+            final var look = pair.offlineLook();
+            final var raw = prefix ? look.prefix() : look.suffix();
+            value.component(raw == null ? "" : raw, parser);
+        };
     }
 
     private @NotNull ValueResolver<Context> bindOwnText(@NotNull String key, boolean miniMessageVault) {
@@ -297,12 +348,22 @@ public final class TagTextResolver {
         /**
          * Returns the context whose owner the look placeholders show. Above a player disguise,
          * {@link #owner()} is the player wearing it, and the look is a context whose owner is the
-         * player it looks like while that player is online.
+         * player it looks like, or null while that player is offline; see {@link #offlineLook()}.
          *
-         * @return this context, or the look's context
+         * @return this context without a disguise, the look's context, or null
          */
-        default @NotNull Context look() {
+        default @Nullable Context look() {
             return this;
+        }
+
+        /**
+         * Returns what is known about the player a player disguise looks like, while that player
+         * is offline.
+         *
+         * @return the offline look, or null when {@link #look()} is not null
+         */
+        default @Nullable OfflineLook offlineLook() {
+            return null;
         }
     }
 
