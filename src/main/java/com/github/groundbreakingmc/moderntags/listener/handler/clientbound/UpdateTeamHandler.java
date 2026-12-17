@@ -67,7 +67,12 @@ public final class UpdateTeamHandler {
             event.setLastUsedWrapper(null);
             this.decoded.remember(buffer, start, length, change);
         }
-        if (!change.players.isEmpty()) {
+        final var hidden = this.tags.hiddenTeamInfo(viewer, change.name, change.info);
+        if (hidden != null) {
+            event.setCancelled(true);
+            PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer,
+                    new WrapperPlayServerTeams(change.name, change.mode, hidden, change.others));
+        } else if (!change.players.isEmpty()) {
             event.setCancelled(true);
             final byte[] replacement = change.replacement;
             if (replacement != null) {
@@ -83,12 +88,13 @@ public final class UpdateTeamHandler {
         final boolean onlyPlayers = players == entries.size();
         final var mode = packet.getTeamMode();
         final var info = packet.getTeamInfo().orElse(null);
-        if (players != 0) {
+        final var hidden = this.tags.hiddenTeamInfo(viewer, packet.getTeamName(), info);
+        if (players != 0 || hidden != null) {
             // Written here instead of re-encoded: the packets of updateTeam must follow it.
             event.setCancelled(true);
-            if (!onlyPlayers || !isMembershipChange(mode)) {
+            if (hidden != null || !onlyPlayers || !isMembershipChange(mode)) {
                 PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer, new WrapperPlayServerTeams(
-                        packet.getTeamName(), mode, info, filter(entries, false)));
+                        packet.getTeamName(), mode, hidden != null ? hidden : info, filter(entries, false)));
             }
         }
         this.tags.updateTeam(viewer, packet.getTeamName(), mode, info,
@@ -134,23 +140,25 @@ public final class UpdateTeamHandler {
      * @param info        the team's properties for CREATE and UPDATE, shared by every viewer and
      *                    never modified; null for other modes
      * @param players     the player entries, which our teams take over
+     * @param others      the other entries, which reach the client
      * @param replacement the packet without player entries, or null when it would change nothing;
      *                    unused when there are no player entries, since the packet then passes as it is
      */
     private record TeamChange(String name, TeamMode mode, @Nullable ScoreBoardTeamInfo info,
-                              List<String> players, byte @Nullable [] replacement) {
+                              List<String> players, List<String> others, byte @Nullable [] replacement) {
 
         private static TeamChange of(WrapperPlayServerTeams packet) {
             final var entries = packet.getPlayers();
             final int players = countPlayers(entries);
             final var info = packet.getTeamInfo().orElse(null);
+            final var others = players == entries.size() ? List.<String>of() : List.copyOf(filter(entries, false));
             byte[] replacement = null;
             if (players != 0 && (players != entries.size() || !isMembershipChange(packet.getTeamMode()))) {
                 replacement = PacketBytes.of(new WrapperPlayServerTeams(packet.getTeamName(), packet.getTeamMode(),
-                        info, filter(entries, false)));
+                        info, others));
             }
             return new TeamChange(packet.getTeamName(), packet.getTeamMode(), info,
-                    players == 0 ? List.of() : List.copyOf(filter(entries, true)), replacement);
+                    players == 0 ? List.of() : List.copyOf(filter(entries, true)), others, replacement);
         }
     }
 }

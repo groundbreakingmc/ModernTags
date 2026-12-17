@@ -9,6 +9,7 @@ import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -74,6 +75,11 @@ final class ChannelState {
      * Their own tag is above the disguise then, not above their real entity. Viewer EventLoop only.
      */
     TagManager.@Nullable TrackedPlayer selfDisguise;
+    /**
+     * Entities with which LibsDisguises names player disguises that our tags cover for this
+     * viewer; their spawns are cancelled. Null until the first one. Viewer EventLoop only.
+     */
+    @Nullable IntSet hiddenNameEntities;
     /** True while a retry of pending selections is scheduled on this connection. Viewer EventLoop only. */
     boolean retrying;
 

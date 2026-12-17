@@ -55,7 +55,10 @@ public final class SpawnEntityHandler {
 
     private void handleDecoded(PacketSendEvent event, WrapperPlayServerSpawnEntity packet,
                                ConfigValues config, boolean cancelled) {
-        if (packet.getEntityType() != EntityTypes.PLAYER) return;
+        if (packet.getEntityType() != EntityTypes.PLAYER) {
+            if (!cancelled) this.hideName(event, packet.getEntityId());
+            return;
+        }
         final var uniqueId = packet.getUUID().orElse(null);
         if (uniqueId == null) return;
         this.spawned(event, packet.getEntityId(), uniqueId, config, cancelled);
@@ -71,11 +74,19 @@ public final class SpawnEntityHandler {
             final long most = ByteBufHelper.readLong(buffer);
             final long least = ByteBufHelper.readLong(buffer);
             if (event.getPacketType() == PacketType.Play.Server.SPAWN_ENTITY
-                    && ByteBufHelper.readVarInt(buffer) != this.playerType) return;
+                    && ByteBufHelper.readVarInt(buffer) != this.playerType) {
+                if (!cancelled) this.hideName(event, entityId);
+                return;
+            }
             uniqueId = new UUID(most, least);
         } finally {
             ByteBufHelper.readerIndex(buffer, readerIndex);
         }
         this.spawned(event, entityId, uniqueId, config, cancelled);
+    }
+
+    /** Cancels the spawn of a LibsDisguises name that a tag covers for this viewer. */
+    private void hideName(PacketSendEvent event, int entityId) {
+        if (this.tags.isHiddenName((Channel) event.getChannel(), entityId)) event.setCancelled(true);
     }
 }

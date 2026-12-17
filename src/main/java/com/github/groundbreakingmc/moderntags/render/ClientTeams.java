@@ -54,6 +54,8 @@ final class ClientTeams {
     private final Map<String, Team> teams = new HashMap<>();
     /** Names of the listed profiles, by profile ID. */
     private final Map<UUID, String> listed = new HashMap<>();
+    /** Source teams whose names are hidden, with the number of tags that hide them. */
+    private final Map<String, Integer> hiddenSources = new HashMap<>();
     /** Source of unique name endings for clients before 1.18. */
     private int nextId;
 
@@ -163,10 +165,48 @@ final class ClientTeams {
         this.membership.values().removeIf(name::equals);
     }
 
-    /** Removes our teams and returns their players to their source teams. */
+    /**
+     * Hides the names a source team shows, such as the name LibsDisguises puts on a player
+     * disguise, while a tag is above them. Each call needs a matching {@link #showSource}.
+     */
+    void hideSource(@NotNull String name) {
+        if (this.hiddenSources.merge(name, 1, Integer::sum) != 1) return;
+        final var info = this.sources.get(name);
+        if (info != null) LegacyRenderer.update(this.viewer, name, hidden(info));
+    }
+
+    /** Ends one {@link #hideSource}; the last one restores the team as the server sent it. */
+    void showSource(@NotNull String name) {
+        if (this.hiddenSources.computeIfPresent(name, (team, count) -> count == 1 ? null : count - 1) != null) return;
+        final var info = this.sources.get(name);
+        if (info != null) LegacyRenderer.update(this.viewer, name, info);
+    }
+
+    /**
+     * Returns the info to send instead of a source team's own while its names are hidden, or null
+     * when the packet may pass as it is.
+     *
+     * @param name the source team
+     * @param info the info the server sent, or null for modes without one
+     */
+    @Nullable ScoreBoardTeamInfo hiddenInfo(@NotNull String name, @Nullable ScoreBoardTeamInfo info) {
+        return info == null || !this.hiddenSources.containsKey(name) ? null : hidden(info);
+    }
+
+    private static ScoreBoardTeamInfo hidden(ScoreBoardTeamInfo info) {
+        return new ScoreBoardTeamInfo(info.getDisplayName(), info.getPrefix(), info.getSuffix(),
+                NameTagVisibility.NEVER, info.getCollisionRule(), info.getColor(), info.getOptionData());
+    }
+
+    /** Removes our teams, returns their players to their source teams and shows hidden names again. */
     void clear() {
         for (final var team : new ArrayList<>(this.teams.values())) this.destroy(team);
         this.listed.clear();
+        for (final var name : this.hiddenSources.keySet()) {
+            final var info = this.sources.get(name);
+            if (info != null) LegacyRenderer.update(this.viewer, name, info);
+        }
+        this.hiddenSources.clear();
     }
 
     private Team team(String playerName) {

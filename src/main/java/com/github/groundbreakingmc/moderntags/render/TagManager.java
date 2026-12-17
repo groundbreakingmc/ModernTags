@@ -7,6 +7,7 @@ import com.github.groundbreakingmc.moderntags.config.model.ModernTag;
 import com.github.groundbreakingmc.moderntags.config.model.TagEntry;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
 import com.github.groundbreakingmc.moderntags.hook.LibsDisguisesHook;
+import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.UpdateTeamHandler;
 import com.github.groundbreakingmc.moderntags.util.PaperApi;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -20,6 +21,7 @@ import io.netty.channel.Channel;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrays;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -205,12 +207,17 @@ public final class TagManager {
     /**
      * Records a spawn of a player or of a disguise.
      *
-     * @param look the look of a player disguise, or null for players and other disguises
+     * @param look how a player disguise names its wearer, or null for players and other disguises
      */
     private TrackedPlayer spawn(Channel viewer, int entityId, UUID ownerId, boolean disguised,
                                 @Nullable LibsDisguisesHook.PlayerLook look, ConfigValues config) {
         final var target = this.getOrCreate(viewer, entityId, ownerId, disguised);
-        target.look = look;
+        if (!Objects.equals(target.look, look)) {
+            // The old disguise's name is no longer under our tag; a surviving tag covers the new one.
+            target.showLookName(viewer, false);
+            target.look = look;
+            if (target.display != null) this.hideLookName(viewer, target);
+        }
         target.dead = false;
         target.invisible = false;
         target.sneaking = false;
@@ -240,6 +247,7 @@ public final class TagManager {
         final var target = state.targets.get(entityId);
         if (target == null) return null;
         this.stopSubscription(target);
+        target.showLookName(viewer, false);
         target.releaseTeam(viewer);
         state.targets.remove(entityId);
         final var display = target.display;
@@ -298,6 +306,8 @@ public final class TagManager {
             for (final var target : state.targets.values()) {
                 this.stopSubscription(target);
                 target.destroyDisplay(viewer);
+                // Disguises stay after the plugin goes, with their names as LibsDisguises shows them.
+                if (target.disguised) target.showLookName(viewer, true);
             }
             state.targets.clear();
             state.teams.clear();
@@ -452,6 +462,20 @@ public final class TagManager {
     public void updateTeam(@NotNull Channel viewer, @NotNull String name, @NotNull TeamMode mode,
                            @Nullable ScoreBoardTeamInfo info, @NotNull Collection<String> players) {
         ChannelState.of(viewer, this).teams.updateSource(name, mode, info, players);
+    }
+
+    /**
+     * Returns the info to send instead of a source team's own, in the recipient's EventLoop: a
+     * team that shows the name of a disguise with our tag above it hides that name.
+     *
+     * @param name the source team
+     * @param info the info the server sent, or null for modes without one
+     * @return the replacement, or null when the packet may pass as it is
+     */
+    public @Nullable ScoreBoardTeamInfo hiddenTeamInfo(@NotNull Channel viewer, @NotNull String name,
+                                                       @Nullable ScoreBoardTeamInfo info) {
+        final var state = ChannelState.get(viewer);
+        return state == null ? null : state.teams.hiddenInfo(name, info);
     }
 
     /**
@@ -676,11 +700,12 @@ public final class TagManager {
         final var owner = Bukkit.getPlayer(target.ownerId);
         final var identity = target.identity;
         if (owner == null || identity == null) return false;
-        // A disguise shows no name of this player, so there is nothing to hide.
         if (!target.disguised) {
             this.renderTeam(channel, target,
                     target.team == null ? owner.getName() : target.team.playerName(),
                     null, NamedTextColor.WHITE, null, null, false);
+        } else {
+            this.hideLookName(channel, target);
         }
         // Only Spigot needs a Location; Paper reads the coordinates directly.
         final var location = PaperApi.ENTITY_COORDINATES ? null : owner.getLocation();
@@ -692,6 +717,56 @@ public final class TagManager {
         // This pass runs after the owner's native spawn was written, so the client knows it.
         target.display.attach(channel, subscription.entityId, target.passengers);
         return true;
+    }
+
+    /**
+     * Returns whether the entity names a player disguise that our tag covers for the viewer,
+     * so that its spawn must not reach the viewer.
+     *
+     * @param viewer   the recipient's connection
+     * @param entityId the spawned entity
+     * @return true when LibsDisguises spawns a name our tag replaces
+     */
+    public boolean isHiddenName(@NotNull Channel viewer, int entityId) {
+        final var state = ChannelState.get(viewer);
+        return state != null && state.hiddenNameEntities != null && state.hiddenNameEntities.contains(entityId);
+    }
+
+    /**
+     * Hides the name a player disguise shows under our tag. LibsDisguises shows it through a team
+     * of its own, whose name tags are hidden for this viewer, or as the profile name, whose team
+     * the tag then takes like a player's. Mob disguises keep their names: LibsDisguises sends
+     * their data past the packet listeners.
+     */
+    private void hideLookName(Channel viewer, TrackedPlayer target) {
+        final var look = target.look;
+        if (look == null) return;
+        if (look.nameTeam() != null) {
+            if (!target.lookHidden) {
+                ChannelState.of(viewer, this).teams.hideSource(look.nameTeam());
+                target.lookHidden = true;
+            }
+        } else if (look.nameEntry() != null && UpdateTeamHandler.isPlayer(look.nameEntry())) {
+            this.renderTeam(viewer, target, look.nameEntry(), null, NamedTextColor.WHITE, null, null, false);
+        }
+        // PlayerNames ARMORSTANDS and TEXT_DISPLAY: LibsDisguises sends these entities with the
+        // disguise past the listeners and again a tick later through them, so the ones already
+        // sent are removed and later spawns cancelled; they are asked for again when the tag goes.
+        if (look.nameEntities().isEmpty() || target.restoreNameEntities != null) return;
+        final var state = ChannelState.of(viewer, this);
+        if (state.hiddenNameEntities == null) state.hiddenNameEntities = new IntOpenHashSet(4);
+        state.hiddenNameEntities.addAll(look.nameEntities());
+        PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer,
+                new WrapperPlayServerDestroyEntities(look.nameEntities().toIntArray()));
+        final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
+        final var viewerId = user == null ? null : user.getUUID();
+        final var ownerId = target.ownerId;
+        final var hook = this.disguises;
+        target.restoreNameEntities = () -> {
+            final var viewerPlayer = viewerId == null ? null : Bukkit.getPlayer(viewerId);
+            final var owner = Bukkit.getPlayer(ownerId);
+            if (hook != null && viewerPlayer != null && owner != null) hook.resendNames(viewerPlayer, owner);
+        };
     }
 
     /**
@@ -793,6 +868,7 @@ public final class TagManager {
         if (target != null) {
             this.stopSubscription(target);
             target.destroyDisplay(viewer);
+            target.showLookName(viewer, false);
             target.releaseTeam(viewer);
         }
         final var created = new TrackedPlayer(ownerId, disguised);
@@ -814,8 +890,12 @@ public final class TagManager {
         private ClientTeams.Team team;
         private RenderTicker.Subscription subscription;
         private boolean pendingSelection = true;
-        /** The look of a player disguise, or null for players and other disguises. */
+        /** How a player disguise names its wearer, or null for players and other disguises. */
         private LibsDisguisesHook.PlayerLook look;
+        /** Whether the team of {@link #look} hides its names for this viewer. */
+        private boolean lookHidden;
+        /** Sends the name entities of {@link #look} again, set while they are removed for this viewer. */
+        private Runnable restoreNameEntities;
         /** Connection state of the owner, whose entity carries the tag and whose tag entity it uses. */
         private ChannelState identity;
         /**
@@ -840,9 +920,35 @@ public final class TagManager {
 
         private void hideTag(Channel viewer) {
             this.destroyDisplay(viewer);
-            if (this.team != null) {
+            if (this.disguised) {
+                this.showLookName(viewer, true);
+            } else if (this.team != null) {
                 this.team.hide();
             }
+        }
+
+        /**
+         * Shows the name of a player disguise again, which our tag no longer covers.
+         *
+         * @param entities whether to ask for the name entities again; not when the disguise goes,
+         *                 since LibsDisguises then removes or replaces them itself
+         */
+        private void showLookName(Channel viewer, boolean entities) {
+            if (this.lookHidden) {
+                final var state = ChannelState.get(viewer);
+                if (state != null) state.teams.showSource(this.look.nameTeam());
+                this.lookHidden = false;
+            }
+            if (this.restoreNameEntities != null) {
+                final var state = ChannelState.get(viewer);
+                if (state != null && state.hiddenNameEntities != null) {
+                    state.hiddenNameEntities.removeAll(this.look.nameEntities());
+                }
+                if (entities) this.restoreNameEntities.run();
+                this.restoreNameEntities = null;
+            }
+            // A disguise holds a team only for the profile name of its look.
+            if (this.disguised) this.releaseTeam(viewer);
         }
 
         /** Gives the player's team back: it returns to the source team's look, or goes when unlisted. */
