@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -32,13 +33,31 @@ final class TextMigration {
     }
 
     /**
-     * Rewrites the dropped actions in the file, if it has any.
+     * Rewrites the dropped actions in every .yml file of a folder left by ModernTags 3.0.0,
+     * backups excluded. Such a folder has a config.yml without {@code config-version}. Newer
+     * files must stay as they are: their {@code style:} is the current action.
      *
-     * @param file   the file, which exists
-     * @param logger reports a rewritten file and its backup
-     * @throws IOException if the file cannot be read or written
+     * <p>Call it before config.yml is updated, since the update adds the version.
+     *
+     * @param folder the plugin's data folder; nothing happens without a config.yml in it
+     * @param logger reports rewritten files and their backups
+     * @throws IOException if a file cannot be read or written
      */
-    static void migrate(@NotNull File file, @NotNull Logger logger) throws IOException {
+    static void migrateFolder(@NotNull File folder, @NotNull Logger logger) throws IOException {
+        final var config = folder.toPath().resolve("config.yml");
+        if (!Files.exists(config) || Files.readString(config, StandardCharsets.UTF_8).lines()
+                .anyMatch(line -> line.startsWith("config-version:"))) return;
+        final List<File> files;
+        try (final var paths = Files.walk(folder.toPath())) {
+            files = paths.map(Path::toFile)
+                    .filter(file -> file.isFile() && file.getName().endsWith(".yml")
+                            && !file.getName().startsWith("backup_"))
+                    .toList();
+        }
+        for (final var file : files) migrate(file, logger);
+    }
+
+    private static void migrate(File file, Logger logger) throws IOException {
         final String text = Files.readString(file.toPath(), StandardCharsets.UTF_8);
         final String migrated = migrate(text);
         if (migrated.equals(text)) return;

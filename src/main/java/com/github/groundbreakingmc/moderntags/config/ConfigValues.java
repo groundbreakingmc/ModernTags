@@ -21,9 +21,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
@@ -72,8 +70,8 @@ public record ConfigValues(
      * A config.yml of an older version is first brought up to the default's version: it gets the
      * new keys with their comments, keeps the user's values, and the old file is kept as a backup.
      *
-     * <p>Text actions an older GikyMessage had are rewritten in config.yml and in every tag file
-     * read, see {@link TextMigration}.
+     * <p>Before that, text actions of files left by ModernTags 3.0.0 are rewritten once, see
+     * {@link TextMigration}.
      *
      * @param pluginFolder the plugin's data folder
      * @param resources    the plugin's resources, such as {@code plugin::getResource}
@@ -85,8 +83,7 @@ public record ConfigValues(
                                            @NotNull TagTextResolver textResolver, @NotNull Logger logger) {
         final Config root;
         try {
-            final var file = new File(pluginFolder, "config.yml");
-            if (file.exists()) TextMigration.migrate(file, logger);
+            TextMigration.migrateFolder(pluginFolder, logger);
             root = ConfigFactory.of(pluginFolder, "config.yml", resources)
                     .version(CONFIG_VERSION)
                     .updater(new BukkitYamlUpdater("config-version", Set.of()))
@@ -95,7 +92,7 @@ public record ConfigValues(
         } catch (Exception ex) {
             throw new RuntimeException("[ModernTags] Failed to load config.yml from \"" + pluginFolder + "\"", ex);
         }
-        return new Loader(pluginFolder, textResolver, logger, root.findBool("vault-mm-formatting"),
+        return new Loader(pluginFolder, textResolver, root.findBool("vault-mm-formatting"),
                 wearerPlaceholders(root)).load(root);
     }
 
@@ -127,7 +124,7 @@ public record ConfigValues(
         return frames;
     }
 
-    private record Loader(File pluginFolder, TagTextResolver textResolver, Logger logger,
+    private record Loader(File pluginFolder, TagTextResolver textResolver,
                           boolean useMinimessageColorizer, Set<String> wearerPlaceholders) {
 
         private ConfigValues load(Config root) {
@@ -383,15 +380,9 @@ public record ConfigValues(
 
         private Config loadFile(Map<String, Config> cache, String relativePath, String context) {
             try {
-                return cache.computeIfAbsent(relativePath, path -> {
-                    final var file = new File(this.pluginFolder, path);
-                    try {
-                        if (file.exists()) TextMigration.migrate(file, this.logger);
-                    } catch (IOException ex) {
-                        throw new UncheckedIOException(ex);
-                    }
-                    return ConfigFactory.of(file).backend(ConfigBackends.CONFIGURATE_YAML).load();
-                });
+                return cache.computeIfAbsent(relativePath, path -> ConfigFactory.of(new File(this.pluginFolder, path))
+                        .backend(ConfigBackends.CONFIGURATE_YAML)
+                        .load());
             } catch (Exception ex) {
                 throw new RuntimeException(
                         "[ModernTags] Failed to load file \"" + relativePath + "\" referenced by " + context, ex);
