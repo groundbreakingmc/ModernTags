@@ -1,6 +1,7 @@
 package com.github.groundbreakingmc.moderntags.render;
 
 import com.github.groundbreakingmc.moderntags.config.model.LegacyTag;
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams.CollisionRule;
@@ -16,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -70,12 +72,64 @@ final class ClientTeams {
         if (previous != null) this.unlisted(previous);
         final var team = this.team(playerName);
         team.listed++;
+        if (DebugLog.on()) {
+            DebugLog.log("list", DebugLog.who(this.viewer) + " profile=" + profileId + " name=" + playerName
+                    + " team=" + DebugLog.text(team.name) + " source=" + DebugLog.text(team.source));
+        }
     }
 
     /** Removes the team of a profile removed from the tab list, unless a tag still uses it. */
     void unlist(@NotNull UUID profileId) {
         final var playerName = this.listed.remove(profileId);
+        if (DebugLog.on()) {
+            DebugLog.log("unlist", DebugLog.who(this.viewer) + " profile=" + profileId + " name=" + playerName);
+        }
         if (playerName != null) this.unlisted(playerName);
+    }
+
+    /**
+     * Describes everything this viewer's client should have, and the tab-list order the client
+     * computes from it, for the debug log.
+     *
+     * @param spectators the profiles the client shows as spectators, or null for none
+     */
+    @NotNull String describe(@Nullable Collection<UUID> spectators) {
+        final var builder = new StringBuilder();
+        builder.append("our teams (").append(this.teams.size()).append("):\n");
+        for (final var team : this.teams.values()) {
+            builder.append("  ").append(team.playerName).append(" -> ").append(DebugLog.text(team.name))
+                    .append(" source=").append(DebugLog.text(team.source)).append(" listed=").append(team.listed)
+                    .append(" held=").append(team.held).append(" visible=").append(team.visible)
+                    .append(" sent=").append(DebugLog.text(team.sent)).append('\n');
+        }
+        builder.append("source teams (").append(this.sources.size()).append("):\n");
+        for (final var source : this.sources.entrySet()) {
+            builder.append("  ").append(DebugLog.text(source.getKey())).append(' ')
+                    .append(DebugLog.text(source.getValue())).append(" players=");
+            for (final var member : this.membership.entrySet()) {
+                if (member.getValue().equals(source.getKey())) builder.append(member.getKey()).append(' ');
+            }
+            builder.append('\n');
+        }
+        builder.append("hidden source teams: ").append(this.hiddenSources).append('\n');
+        // PlayerTabOverlay.PLAYER_COMPARATOR without the list order of 1.21.2+, which the packets show.
+        final var order = new ArrayList<Map.Entry<UUID, String>>(this.listed.entrySet());
+        order.sort(Comparator
+                .<Map.Entry<UUID, String>>comparingInt(entry -> spectators != null && spectators.contains(entry.getKey()) ? 1 : 0)
+                .thenComparing(entry -> {
+                    final var team = this.teams.get(entry.getValue());
+                    return team == null ? "" : team.name;
+                })
+                .thenComparing(Map.Entry::getValue, String::compareToIgnoreCase));
+        builder.append("tab order the client computes (").append(order.size()).append(" listed):\n");
+        for (final var entry : order) {
+            final var team = this.teams.get(entry.getValue());
+            builder.append("  ").append(entry.getValue()).append("  team=")
+                    .append(DebugLog.text(team == null ? null : team.name))
+                    .append(spectators != null && spectators.contains(entry.getKey()) ? "  spectator" : "")
+                    .append('\n');
+        }
+        return builder.toString();
     }
 
     private void unlisted(String playerName) {
@@ -334,6 +388,10 @@ final class ClientTeams {
             final var name = sourcePart(ClientTeams.this.shortNames(), source) + this.name.substring(this.name.indexOf('\0'));
             // Shortened names of clients before 1.18 may stay the same.
             if (name.equals(this.name)) return;
+            if (DebugLog.on()) {
+                DebugLog.log("follow", DebugLog.who(ClientTeams.this.viewer) + ' ' + this.playerName + ' '
+                        + DebugLog.text(this.name) + " -> " + DebugLog.text(name));
+            }
             this.sent = this.info();
             LegacyRenderer.create(ClientTeams.this.viewer, name, this.sent, this.playerName);
             LegacyRenderer.destroy(ClientTeams.this.viewer, this.name);

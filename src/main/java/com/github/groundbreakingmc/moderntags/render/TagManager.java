@@ -6,6 +6,7 @@ import com.github.groundbreakingmc.moderntags.config.model.LegacyTag;
 import com.github.groundbreakingmc.moderntags.config.model.ModernTag;
 import com.github.groundbreakingmc.moderntags.config.model.TagEntry;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.groundbreakingmc.moderntags.hook.LibsDisguisesHook;
 import com.github.groundbreakingmc.moderntags.listener.handler.clientbound.UpdateTeamHandler;
 import com.github.groundbreakingmc.moderntags.util.PaperApi;
@@ -83,14 +84,21 @@ public final class TagManager {
     public void close() {
         this.ticker.close();
         final var cleanups = new ArrayList<Future<?>>();
+        int skipped = 0;
         for (final var player : Bukkit.getOnlinePlayers()) {
             final var channel = (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(player);
-            if (channel == null) continue;
+            if (channel == null) {
+                skipped++;
+                continue;
+            }
             try {
                 cleanups.add(channel.eventLoop().submit(() -> this.clear(channel)));
             } catch (RejectedExecutionException ignored) {
                 // A closed connection has no client resources to remove.
             }
+        }
+        if (DebugLog.on()) {
+            DebugLog.log("close", "clearing " + cleanups.size() + " connections, " + skipped + " players without one");
         }
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(CLOSE_TIMEOUT_SECONDS);
         int late = 0;
@@ -110,6 +118,58 @@ public final class TagManager {
             this.plugin.getLogger().warning("Tags of " + late + " players were not removed within "
                     + CLOSE_TIMEOUT_SECONDS + " seconds; they disappear when those players reconnect.");
         }
+        if (DebugLog.on()) DebugLog.log("close", "done, " + late + " connections late");
+    }
+
+    /**
+     * Writes what every viewer's client should have into the debug log: tracked players, their
+     * tags and teams, and the tab-list order those teams give. Waits for each viewer's EventLoop.
+     */
+    public void debugDump() {
+        final var dumps = new ArrayList<Future<String>>();
+        for (final var player : Bukkit.getOnlinePlayers()) {
+            final var channel = (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(player);
+            if (channel == null) {
+                DebugLog.log("dump", player.getName() + " has no connection known to PacketEvents");
+                continue;
+            }
+            dumps.add(channel.eventLoop().submit(() -> this.describe(channel)));
+        }
+        for (final var dump : dumps) {
+            try {
+                DebugLog.log("dump", dump.get(5, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException | TimeoutException failure) {
+                DebugLog.log("dump", "failed: " + failure);
+            }
+        }
+    }
+
+    private String describe(Channel channel) {
+        final var builder = new StringBuilder("===== viewer ").append(DebugLog.who(channel)).append(" =====\n");
+        final var state = ChannelState.get(channel);
+        if (state == null) return builder.append("no state\n").toString();
+        builder.append("spectators=").append(state.spectators).append(" self-spectator=").append(state.spectatorSelf)
+                .append(" below-name=").append(state.belowName != null).append('\n');
+        builder.append("tracked (").append(state.targets.size()).append("):\n");
+        for (final var entry : state.targets.int2ObjectEntrySet()) {
+            final var target = entry.getValue();
+            builder.append("  entity=").append(entry.getIntKey()).append(" owner=").append(target.ownerId)
+                    .append(" disguised=").append(target.disguised).append(" look=").append(target.look)
+                    .append(" pending=").append(target.pendingSelection)
+                    .append(" display=").append(target.display != null)
+                    .append(" subscription=").append(target.subscription == null ? "none"
+                            : target.subscription.definition.getClass().getSimpleName()
+                            + (target.subscription.lookName == null ? "" : " of " + target.subscription.lookName))
+                    .append(" team=").append(target.team == null ? "none" : target.team.playerName())
+                    .append(" dead=").append(target.dead).append(" invisible=").append(target.invisible)
+                    .append(" sneaking=").append(target.sneaking).append(" passengers=")
+                    .append(Arrays.toString(target.passengers)).append('\n');
+        }
+        builder.append(state.teams.describe(state.spectators));
+        return builder.toString();
     }
 
     /**
@@ -152,6 +212,10 @@ public final class TagManager {
             final var display = this.untrack(viewer, staleId);
             removed.add(staleId);
             if (display != null) removed.add(display.entityId());
+            if (DebugLog.on()) {
+                DebugLog.log("stale", DebugLog.who(viewer) + " entity=" + staleId + " owner=" + ownerId
+                        + " is still on the client; removed before entity=" + entityId);
+            }
         }
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer,
                 new WrapperPlayServerDestroyEntities(removed.toIntArray()));
@@ -176,6 +240,12 @@ public final class TagManager {
         final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
         final var viewerId = user == null ? null : user.getUUID();
         final var player = viewerId == null ? null : Bukkit.getPlayer(viewerId);
+        if (DebugLog.on()) {
+            DebugLog.log("disguise", DebugLog.who(viewer) + " cancelled spawn entity=" + entityId + " uuid=" + ownerId
+                    + " owner=" + (owner == null ? "none" : owner.getName() + "/" + owner.getEntityId())
+                    + (owner == null || player == null ? "" : " sees=" + this.disguises.seesDisguise(player, owner)
+                    + " look=" + this.disguises.playerLook(player, owner)));
+        }
         // Packet-only copies may reuse a real player's UUID, but not their entity ID.
         if (owner == null || owner.getEntityId() != entityId) return;
         if (player == null) return;
@@ -252,6 +322,10 @@ public final class TagManager {
         state.targets.remove(entityId);
         final var display = target.display;
         target.display = null;
+        if (DebugLog.on()) {
+            DebugLog.log("untrack", DebugLog.who(viewer) + " entity=" + entityId + " owner=" + target.ownerId
+                    + " display=" + (display != null));
+        }
         if (state.selfDisguise == target) {
             state.selfDisguise = null;
             this.restoreOwnTag(viewer);
@@ -301,6 +375,14 @@ public final class TagManager {
      */
     public void clear(@NotNull Channel viewer) {
         final var state = ChannelState.get(viewer);
+        if (DebugLog.on()) {
+            int displays = 0;
+            if (state != null) {
+                for (final var target : state.targets.values()) if (target.display != null) displays++;
+            }
+            DebugLog.log("clear", DebugLog.who(viewer) + (state == null ? " no state"
+                    : " displays=" + displays + " tracked=" + state.targets.size()));
+        }
         if (state == null) return;
         try {
             for (final var target : state.targets.values()) {
@@ -560,6 +642,11 @@ public final class TagManager {
             final var lookalike = Bukkit.getPlayerExact(lookName);
             if (lookalike != null) shown = lookalike;
         }
+        if (DebugLog.on() && target.disguised) {
+            DebugLog.log("disguise", DebugLog.who(channel) + " select entity=" + entityId + " owner="
+                    + (owner == null ? "none" : owner.getName()) + " look=" + target.look
+                    + " shown=" + (shown == null ? "none" : shown.getName()));
+        }
         final var viewer = user == null || user.getUUID() == null ? null : Bukkit.getPlayer(user.getUUID());
         final var ownerChannel = owner == null ? null : (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(owner);
         final var shownChannel = shown == owner ? ownerChannel : (Channel) PacketEvents.getAPI().getPlayerManager().getChannel(shown);
@@ -715,6 +802,10 @@ public final class TagManager {
         final double z = location == null ? owner.getZ() : location.getZ();
         target.display = new ModernDisplay(channel, identity.tagEntityId, identity.tagUniqueId,
                 x, y + 1.8, z, frame, text, opacity);
+        if (DebugLog.on()) {
+            DebugLog.log("display", DebugLog.who(channel) + " spawn tag=" + identity.tagEntityId + " on entity="
+                    + subscription.entityId + " owner=" + owner.getName() + " look=" + subscription.lookName);
+        }
         // This pass runs after the owner's native spawn was written, so the client knows it.
         target.display.attach(channel, subscription.entityId, target.passengers);
         return true;
@@ -757,6 +848,10 @@ public final class TagManager {
         final var state = ChannelState.of(viewer, this);
         if (state.hiddenNameEntities == null) state.hiddenNameEntities = new IntOpenHashSet(4);
         state.hiddenNameEntities.addAll(look.nameEntities());
+        if (DebugLog.on()) {
+            DebugLog.log("disguise", DebugLog.who(viewer) + " hide name entities=" + look.nameEntities()
+                    + " owner=" + target.ownerId);
+        }
         PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer,
                 new WrapperPlayServerDestroyEntities(look.nameEntities().toIntArray()));
         final var user = PacketEvents.getAPI().getProtocolManager().getUser(viewer);
@@ -915,6 +1010,7 @@ public final class TagManager {
 
         private void destroyDisplay(Channel viewer) {
             if (this.display == null) return;
+            if (DebugLog.on()) DebugLog.log("display", DebugLog.who(viewer) + " destroy tag of owner=" + this.ownerId);
             this.display.destroy(viewer);
             this.display = null;
         }
@@ -944,6 +1040,10 @@ public final class TagManager {
                 final var state = ChannelState.get(viewer);
                 if (state != null && state.hiddenNameEntities != null) {
                     state.hiddenNameEntities.removeAll(this.look.nameEntities());
+                }
+                if (DebugLog.on()) {
+                    DebugLog.log("disguise", DebugLog.who(viewer) + " show name entities=" + this.look.nameEntities()
+                            + " resend=" + entities + " owner=" + this.ownerId);
                 }
                 if (entities) this.restoreNameEntities.run();
                 this.restoreNameEntities = null;

@@ -1,5 +1,6 @@
 package com.github.groundbreakingmc.moderntags.listener.handler.clientbound;
 
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.groundbreakingmc.moderntags.render.PacketBytes;
 import com.github.groundbreakingmc.moderntags.render.TagManager;
 import com.github.retrooper.packetevents.PacketEvents;
@@ -68,6 +69,9 @@ public final class UpdateTeamHandler {
             this.decoded.remember(buffer, start, length, change);
         }
         final var hidden = this.tags.hiddenTeamInfo(viewer, change.name, change.info);
+        if (DebugLog.on()) {
+            log(viewer, change.name, change.mode, change.info, change.players, change.others, hidden, false);
+        }
         if (hidden != null) {
             event.setCancelled(true);
             PacketEvents.getAPI().getProtocolManager().writePacketSilently(viewer,
@@ -89,6 +93,9 @@ public final class UpdateTeamHandler {
         final var mode = packet.getTeamMode();
         final var info = packet.getTeamInfo().orElse(null);
         final var hidden = this.tags.hiddenTeamInfo(viewer, packet.getTeamName(), info);
+        if (DebugLog.on()) {
+            log(viewer, packet.getTeamName(), mode, info, filter(entries, true), filter(entries, false), hidden, true);
+        }
         if (players != 0 || hidden != null) {
             // Written here instead of re-encoded: the packets of updateTeam must follow it.
             event.setCancelled(true);
@@ -118,6 +125,16 @@ public final class UpdateTeamHandler {
             if (isPlayer(entry)) count++;
         }
         return count;
+    }
+
+    private static void log(Channel viewer, String name, TeamMode mode, @Nullable ScoreBoardTeamInfo info,
+                            Collection<String> players, Collection<String> others,
+                            @Nullable ScoreBoardTeamInfo hidden, boolean decodedByOther) {
+        final var entries = new StringBuilder();
+        for (final var other : others) entries.append(DebugLog.text(other)).append(' ');
+        DebugLog.log("team-in", DebugLog.who(viewer) + ' ' + mode + ' ' + DebugLog.text(name) + ' '
+                + DebugLog.text(info) + " players=" + players + " other-entries=[" + entries.toString().trim() + "]"
+                + (hidden != null ? " names-hidden" : "") + (decodedByOther ? " decoded-by-another-plugin" : ""));
     }
 
     /** Returns the entries that are players, or the ones that are not. */

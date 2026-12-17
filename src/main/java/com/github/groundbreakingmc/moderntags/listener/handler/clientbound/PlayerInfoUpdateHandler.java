@@ -1,5 +1,6 @@
 package com.github.groundbreakingmc.moderntags.listener.handler.clientbound;
 
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.groundbreakingmc.moderntags.render.TagManager;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
@@ -45,6 +46,7 @@ public final class PlayerInfoUpdateHandler {
      */
     public void handle(@NotNull PacketSendEvent event, @NotNull ConfigValues config) {
         final var viewer = (Channel) event.getChannel();
+        if (DebugLog.on()) log(event, viewer);
         if (event.getLastUsedWrapper() instanceof WrapperPlayServerPlayerInfoUpdate packet) {
             // Another listener decoded this packet and may have edited it; its bytes are stale.
             this.apply(event, viewer, InfoChange.of(packet), config);
@@ -63,6 +65,39 @@ public final class PlayerInfoUpdateHandler {
             this.decoded.remember(buffer, start, length, change);
         }
         this.apply(event, viewer, change, config);
+    }
+
+    /** Writes every action of the packet except latency-only updates, leaving the event as it was. */
+    private static void log(PacketSendEvent event, Channel viewer) {
+        final var previousWrapper = event.getLastUsedWrapper();
+        final var buffer = (ByteBuf) event.getByteBuf();
+        final int start = buffer.readerIndex();
+        try {
+            final var packet = previousWrapper instanceof WrapperPlayServerPlayerInfoUpdate decoded
+                    ? decoded : new WrapperPlayServerPlayerInfoUpdate(event);
+            final var actions = packet.getActions();
+            if (actions.size() == 1 && actions.contains(Action.UPDATE_LATENCY)) return;
+            final var line = new StringBuilder(DebugLog.who(viewer)).append(" actions=").append(actions);
+            for (final var entry : packet.getEntries()) {
+                final var profile = entry.getGameProfile();
+                line.append("\n    ").append(entry.getProfileId());
+                if (actions.contains(Action.ADD_PLAYER)) {
+                    line.append(" name=").append(DebugLog.text(profile == null ? null : profile.getName()));
+                }
+                if (actions.contains(Action.UPDATE_LISTED)) line.append(" listed=").append(entry.isListed());
+                if (actions.contains(Action.UPDATE_GAME_MODE)) line.append(" mode=").append(entry.getGameMode());
+                if (actions.contains(Action.UPDATE_LIST_ORDER)) line.append(" list-order=").append(entry.getListOrder());
+                if (actions.contains(Action.UPDATE_DISPLAY_NAME)) {
+                    line.append(" display-name=").append(DebugLog.text(entry.getDisplayName()));
+                }
+            }
+            DebugLog.log("info-in", line.toString());
+        } catch (RuntimeException failure) {
+            DebugLog.log("info-in", DebugLog.who(viewer) + " could not decode: " + failure);
+        } finally {
+            buffer.readerIndex(start);
+            event.setLastUsedWrapper(previousWrapper);
+        }
     }
 
     private void apply(PacketSendEvent event, Channel viewer, InfoChange change, ConfigValues config) {

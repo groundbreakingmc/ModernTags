@@ -1,5 +1,6 @@
 package com.github.groundbreakingmc.moderntags.render;
 
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
@@ -70,6 +71,10 @@ public final class LegacyRenderer {
      */
     public static void create(@NotNull Channel viewer, @NotNull String teamName,
                               @NotNull ScoreBoardTeamInfo info, @NotNull String playerName) {
+        if (DebugLog.on()) {
+            DebugLog.log("team-out", DebugLog.who(viewer) + " CREATE " + DebugLog.text(teamName) + ' '
+                    + DebugLog.text(info) + " players=[" + playerName + "]");
+        }
         final byte[] hidden = hiddenInfo(info);
         if (hidden != null) {
             PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.CREATE, hidden, playerName));
@@ -81,6 +86,7 @@ public final class LegacyRenderer {
 
     /** Removes an existing team in the recipient's EventLoop. The caller clears its state after return. */
     public static void destroy(@NotNull Channel viewer, @NotNull String teamName) {
+        if (DebugLog.on()) DebugLog.log("team-out", DebugLog.who(viewer) + " REMOVE " + DebugLog.text(teamName));
         PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.REMOVE, NO_INFO, null));
     }
 
@@ -93,6 +99,10 @@ public final class LegacyRenderer {
      * @param playerName the entry to add
      */
     public static void join(@NotNull Channel viewer, @NotNull String teamName, @NotNull String playerName) {
+        if (DebugLog.on()) {
+            DebugLog.log("team-out", DebugLog.who(viewer) + " ADD_ENTITIES " + DebugLog.text(teamName)
+                    + " players=[" + playerName + "]");
+        }
         PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.ADD_ENTITIES, NO_INFO, playerName));
     }
 
@@ -105,6 +115,10 @@ public final class LegacyRenderer {
      * @param playerName the entry to remove
      */
     public static void leave(@NotNull Channel viewer, @NotNull String teamName, @NotNull String playerName) {
+        if (DebugLog.on()) {
+            DebugLog.log("team-out", DebugLog.who(viewer) + " REMOVE_ENTITIES " + DebugLog.text(teamName)
+                    + " players=[" + playerName + "]");
+        }
         PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.REMOVE_ENTITIES, NO_INFO, playerName));
     }
 
@@ -117,6 +131,9 @@ public final class LegacyRenderer {
      * @param info     the team's properties; never modified
      */
     public static void update(@NotNull Channel viewer, @NotNull String teamName, @NotNull ScoreBoardTeamInfo info) {
+        if (DebugLog.on()) {
+            DebugLog.log("team-out", DebugLog.who(viewer) + " UPDATE " + DebugLog.text(teamName) + ' ' + DebugLog.text(info));
+        }
         final byte[] hidden = hiddenInfo(info);
         if (hidden != null) {
             PacketBytes.write(viewer, teamPacket(viewer.alloc(), teamName, TeamMode.UPDATE, hidden, null));

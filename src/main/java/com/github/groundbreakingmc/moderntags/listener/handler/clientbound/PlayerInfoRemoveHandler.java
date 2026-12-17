@@ -1,5 +1,6 @@
 package com.github.groundbreakingmc.moderntags.listener.handler.clientbound;
 
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.groundbreakingmc.moderntags.render.TagManager;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
@@ -25,6 +26,7 @@ public final class PlayerInfoRemoveHandler {
     public void handle(@NotNull PacketSendEvent event) {
         final var viewer = (Channel) event.getChannel();
         if (event.getLastUsedWrapper() instanceof WrapperPlayServerPlayerInfoRemove packet) {
+            if (DebugLog.on()) DebugLog.log("info-remove", DebugLog.who(viewer) + ' ' + packet.getProfileIds());
             this.tags.unlist(viewer, packet.getProfileIds());
             return;
         }
@@ -32,6 +34,7 @@ public final class PlayerInfoRemoveHandler {
         final int start = buffer.readerIndex();
         try {
             final var profileIds = new WrapperPlayServerPlayerInfoRemove(event).getProfileIds();
+            if (DebugLog.on()) DebugLog.log("info-remove", DebugLog.who(viewer) + ' ' + profileIds);
             this.tags.unlist(viewer, profileIds);
         } finally {
             buffer.readerIndex(start);

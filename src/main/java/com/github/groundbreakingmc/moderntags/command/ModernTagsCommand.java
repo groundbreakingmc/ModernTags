@@ -1,6 +1,8 @@
 package com.github.groundbreakingmc.moderntags.command;
 
 import com.github.groundbreakingmc.moderntags.ModernTags;
+import com.github.groundbreakingmc.moderntags.debug.DebugEnvironment;
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.groundbreakingmc.mylib.command.CommandUtils;
 import com.github.groundbreakingmc.mylib.updateschecker.UpdatesChecker;
 import org.bukkit.command.Command;
@@ -8,6 +10,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.logging.Level;
 
@@ -46,11 +49,47 @@ public final class ModernTagsCommand implements TabExecutor {
             this.reloadConfiguration(sender);
         } else if (args[0].equalsIgnoreCase("update")) {
             this.downloadUpdate(sender);
+        } else if (args[0].equalsIgnoreCase("debug")) {
+            this.debug(sender, args.length > 1 && args[1].equalsIgnoreCase("dump"));
         } else {
-            sender.sendMessage("§eUsage: /" + label + " <reload|update>");
+            sender.sendMessage("§eUsage: /" + label + " <reload|update|debug [dump]>");
         }
 
         return true;
+    }
+
+    /**
+     * Starts the debug log with a picture of the server and of every client, or stops it with a
+     * last picture. {@code dump} adds a picture to a running log.
+     */
+    private void debug(@NotNull CommandSender sender, boolean dump) {
+        if (dump) {
+            if (!DebugLog.on()) {
+                sender.sendMessage("§cThe debug log is off. Start it with /moderntags debug");
+                return;
+            }
+            this.plugin.tags().debugDump();
+            sender.sendMessage("§aThe state of every client was written to the debug log.");
+            return;
+        }
+        if (DebugLog.on()) {
+            DebugLog.log("command", sender.getName() + " stopped the log");
+            this.plugin.tags().debugDump();
+            final var file = DebugLog.stop();
+            sender.sendMessage("§aDebug log stopped: §f" + file);
+            return;
+        }
+        try {
+            final var file = DebugLog.start(this.plugin.getDataFolder().toPath().resolve("debug"));
+            DebugLog.log("command", sender.getName() + " started the log");
+            DebugEnvironment.write(this.plugin);
+            this.plugin.tags().debugDump();
+            sender.sendMessage("§aDebug log started: §f" + file);
+            sender.sendMessage("§eReproduce the problem, then run §f/moderntags debug §eagain to stop it.");
+        } catch (IOException failure) {
+            sender.sendMessage("§cThe debug log could not be created. See the console for details.");
+            this.plugin.getLogger().log(Level.SEVERE, "Failed to create the debug log", failure);
+        }
     }
 
     private void reloadConfiguration(@NotNull CommandSender sender) {
@@ -91,10 +130,14 @@ public final class ModernTagsCommand implements TabExecutor {
      */
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
-        if (args.length != 1 || !sender.hasPermission("moderntags.admin")) return List.of();
-        if (this.plugin.configValues().autoDownloadUpdates()) {
-            return CommandUtils.tabComplete(args[0], List.of("reload"));
+        if (!sender.hasPermission("moderntags.admin")) return List.of();
+        if (args.length == 2 && args[0].equalsIgnoreCase("debug") && DebugLog.on()) {
+            return CommandUtils.tabComplete(args[1], List.of("dump"));
         }
-        return CommandUtils.tabComplete(args[0], List.of("reload", "update"));
+        if (args.length != 1) return List.of();
+        if (this.plugin.configValues().autoDownloadUpdates()) {
+            return CommandUtils.tabComplete(args[0], List.of("reload", "debug"));
+        }
+        return CommandUtils.tabComplete(args[0], List.of("reload", "update", "debug"));
     }
 }

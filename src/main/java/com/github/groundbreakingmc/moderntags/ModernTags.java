@@ -2,6 +2,7 @@ package com.github.groundbreakingmc.moderntags;
 
 import com.github.groundbreakingmc.moderntags.command.ModernTagsCommand;
 import com.github.groundbreakingmc.moderntags.config.ConfigValues;
+import com.github.groundbreakingmc.moderntags.debug.DebugLog;
 import com.github.groundbreakingmc.moderntags.hook.LibsDisguisesHook;
 import com.github.groundbreakingmc.moderntags.hook.TabHook;
 import com.github.groundbreakingmc.moderntags.listener.OnlinePlayers;
@@ -54,11 +55,19 @@ public final class ModernTags extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (DebugLog.on()) DebugLog.log("disable", "onDisable started");
         if (this.metrics != null) this.metrics.shutdown();
         if (this.packetListener != null) {
             PacketEvents.getAPI().getEventManager().unregisterListener(this.packetListener);
         }
         if (this.tags != null) this.tags.close();
+        // The log thread belongs to this class loader, which PlugMan may close.
+        DebugLog.stop();
+    }
+
+    /** The tag manager; null before {@link #onEnable} completes. */
+    public TagManager tags() {
+        return this.tags;
     }
 
     @Override
