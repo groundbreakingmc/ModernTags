@@ -1,4 +1,4 @@
-3.0.0->https://github.com/groundbreakingmc/ModernTags/releases/download/v3.0.0/ModernTags-3.0.0.jar
-Tags now take much less CPU, memory and traffic, and no longer cause ping spikes.
-Conditions compare numbers by value, and PlaceholderAPI values keep their colors.
-GikyMessage 1.0.0-rc.2: if/else branches; three-digit hex codes are gone. Folia support is dropped.
+3.1.0->https://github.com/groundbreakingmc/ModernTags/releases/download/v3.1.0/ModernTags-3.1.0.jar
+Tags above LibsDisguises disguises: show-tags-above-disguises in config.yml.
+Fixed: tab list order with TAB, tags after a hot load or disable, invisible players after a rejoin.
+config.yml gets new settings on its own. The text format changed: read the release notes.
